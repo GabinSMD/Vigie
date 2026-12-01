@@ -131,6 +131,7 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
   npx wrangler kv key put --binding VIGIE_SNAPSHOT --remote snapshot '{"version":1,"generatedAt":"2026-11-24T14:02:00Z","sessions":[]}'
   ```
 - **Le pilote et les ordres** : le pilote lit les ordres `en_attente` à chaque passage, les marque `pris`, transmet la réponse, puis `fait` ou `refuse`. L'API, son authentification (jeton de service Access + `PILOT_TOKEN`) et ce qu'il doit poser dans ses secrets sont décrits dans [`api-ordres.md`](./api-ordres.md). L'exécution elle-même se code dans le dépôt du pilote. Tant que le pilote ne lit pas la file, tes réponses expirent (« Pas partie ») : rien n'est perdu, tu peux les renvoyer.
+- **Répondre en une minute** : le relais (`scripts/relais-ordres.mjs`, lancé chaque minute par un minuteur de penny, sans session Claude) transmet les réponses destinées à une session sans attendre le passage horaire. Installation : [`relais-ordres.md`](./relais-ordres.md).
 - **Nouvelle migration** (fichier ajouté dans `worker/migrations/`) : `cd worker && npx wrangler d1 migrations apply vigie --remote`, avant le déploiement.
 - **Redéployer après une modification** : `npm run build` avec `VITE_API_URL=/`, puis `cd worker && npx wrangler deploy` (ou `npm run mise-en-route -- --from deploiement`, qui garde l'ordre et la vérification).
 - `worker/wrangler.toml` contient maintenant ton domaine, l'identifiant du KV, celui de la base D1, `ACCESS_TEAM_DOMAIN` et `ACCESS_AUD` : ce ne sont pas des secrets, tu peux les committer.
