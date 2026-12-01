@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "mise-en-route": "node scripts/mise-en-route.mjs"
+    "mise-en-route": "node scripts/mise-en-route.mjs",
+    "relais-ordres": "node scripts/relais-ordres.mjs"
   },
   "dependencies": {
     "react": "19.1.0",

@@ -121,6 +121,8 @@ Contrôles, dans l'ordre du § 4.2 :
 3. Transmettre selon `target` (§ 4.4), puis `PATCH {status: "fait", result}` ou `{status: "refuse", reason}`. Une réponse n'est jamais perdue en silence : en cas de doute, `refuse` avec la raison, la carte garde le choix pour que tu répondes de nouveau.
 4. Ignorer tout type inconnu (ne pas le prendre).
 
+Les réponses destinées à une session n'attendent pas ce passage si le relais tourne sur penny : il les transmet dans la minute, avec la même API. Voir [`relais-ordres.md`](./relais-ordres.md).
+
 ## 5. Expiration (D10)
 
 `expiresAt = max(createdAt + 3 h, prochain passage du pilote + 1 h)`, les passages étant à l'heure pile de 8 h à 21 h, heure de Paris (D6). Le jour : 3 h. Une réponse donnée à 21 h 30 ou à 23 h attend le passage de 8 h et expire à 9 h. Calcul partagé par le Worker et l'app : `orderExpiresAt` dans `src/data/ordre.ts`.
