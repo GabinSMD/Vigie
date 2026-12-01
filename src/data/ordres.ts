@@ -19,12 +19,12 @@ export type SendResult =
   /** L'ordre est déposé : « Envoyée ». */
   | { kind: 'ok'; answer: DecisionAnswer }
   /**
-   * 409 : une réponse est déjà prise (`pris`) ou transmise (`fait`). Le Worker la renvoie : la carte l'affiche
+   * 409 avec la réponse qui bloque : une réponse est déjà prise (`pris`) ou transmise (`fait`). La carte l'affiche
    * (« Envoyée », non modifiable, ou « Répondu ») au lieu de « Refusée », car elle n'est pas perdue.
    */
   | { kind: 'conflict'; answer: DecisionAnswer; message: string }
-  /** Le Worker refuse la réponse (404, 422, 409 sans réponse connue) : « Refusée », avec sa raison. */
-  | { kind: 'refused'; answer: DecisionAnswer; message: string }
+  /** Le Worker refuse la réponse (404, 422, 409 sans réponse jointe) : « Refusée », avec sa raison et son code (`deja_transmise`…). */
+  | { kind: 'refused'; answer: DecisionAnswer; message: string; code?: string }
   /** Rien n'est parti (réseau, connexion expirée, panne) : la réponse reste à envoyer. */
   | { kind: 'error'; message: string };
 
@@ -73,7 +73,12 @@ export async function postOrdre(apiUrl: string, req: OrdreRequest, fetchFn: Fetc
     }
     const now = new Date().toISOString();
     // Le texte refusé n'est pas gardé : il ressemble peut-être à un secret.
-    return { kind: 'refused', message, answer: { status: 'refuse', optionId: req.optionId, createdAt: now, expiresAt: now, reason: message } };
+    return {
+      kind: 'refused',
+      message,
+      ...(body?.error ? { code: body.error } : {}),
+      answer: { status: 'refuse', optionId: req.optionId, createdAt: now, expiresAt: now, reason: message },
+    };
   }
   return { kind: 'error', message: NETWORK_ERROR };
 }
@@ -93,9 +98,9 @@ const request = (item: DecisionItem, optionId: string, text?: string): OrdreRequ
  * `now` : envoi immédiat (bouton « Envoyer », « Renvoyer », « Modifier »).
  * `later` : oui/non en un tap ; la réponse s'affiche tout de suite, l'ordre ne part qu'au bout de 5 s
  * si « Annuler » n'a pas été touché. Le minuteur ne dépend pas de la carte, qui quitte la liste aussitôt.
- * `keepPrevious` : une réponse envoyée avant attend encore le pilote (« Modifier »). Si le Worker refuse
- * la nouvelle (404, 422), l'ancienne reste active côté Worker : on la garde affichée et on dit pourquoi,
- * au lieu de passer la carte à « Refusée ».
+ * `later(…, keepPrevious)` : un oui/non modifié alors que la réponse envoyée avant attend encore le pilote.
+ * Si le Worker refuse le nouveau (404, 422), l'ancienne reste active côté Worker : la carte retombe dessus,
+ * avec la raison en toast, au lieu de passer à « Refusée ».
  */
 export function useAnswerSender() {
   const { dispatch, getState } = useStore();
@@ -111,14 +116,28 @@ export function useAnswerSender() {
     [dispatch],
   );
 
+  /**
+   * `previous` : la réponse déjà partie que tu modifies (« Modifier »). Un refus ne la remplace pas :
+   * 409 « Déjà transmise » → elle est affichée comme prise par le pilote ; autre refus → erreur de formulaire,
+   * l'ancienne réponse reste active côté Worker.
+   */
   const now = useCallback(
-    async (item: DecisionItem, optionId: string, text?: string, okMessage = 'Réponse envoyée.', keepPrevious = false): Promise<SendResult> => {
+    async (item: DecisionItem, optionId: string, text?: string, okMessage = 'Réponse envoyée.', previous?: DecisionAnswer): Promise<SendResult> => {
       const result: SendResult = apiUrl ? await postOrdre(apiUrl, request(item, optionId, text)) : { kind: 'error', message: NETWORK_ERROR };
-      if (result.kind === 'refused' && keepPrevious) return { kind: 'error', message: keptMessage(result.message) };
+      if (result.kind === 'conflict') {
+        /* Le Worker dit quelle réponse bloque : c'est elle qu'on affiche, telle qu'elle est (prise ou transmise). */
+        dispatch({ type: 'ordre', itemId: item.id, answer: result.answer, message: previous ? `Pas modifiée : ${result.message}` : result.message });
+        return result;
+      }
+      if (result.kind === 'refused' && previous) {
+        if (result.code !== 'deja_transmise') return { kind: 'error', message: result.message };
+        dispatch({ type: 'ordre', itemId: item.id, answer: { ...previous, status: 'pris' }, message: `Pas modifiée : ${result.message}` });
+        return result;
+      }
       if (result.kind !== 'error') settle(item, result, okMessage);
       return result;
     },
-    [apiUrl, settle],
+    [apiUrl, dispatch, settle],
   );
 
   const later = useCallback(
