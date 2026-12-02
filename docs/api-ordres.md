@@ -23,7 +23,7 @@ App (toi, connexion Access)          Worker Vigie (D1 : ordres + journal)       
 
 | Route | Qui | Exigé |
 | --- | --- | --- |
-| `POST /api/ordres` | toi, depuis l'app | JWT Access valide d'une **personne** dont l'`email` est exactement `ACCESS_ALLOWED_EMAIL` (casse et espaces autour ignorés), sinon 403. Un jeton de service reçoit 403 : le pilote ne crée jamais d'ordre. |
+| `POST /api/ordres` | toi, depuis l'app | JWT Access valide d'une **personne** dont l'`email` est exactement `ACCESS_ALLOWED_EMAIL` (secret Wrangler ; casse et espaces autour ignorés), sinon 403. Un jeton de service reçoit 403 : le pilote ne crée jamais d'ordre. |
 | `GET /api/ordres`, `PATCH /api/ordres/:id` | le pilote | JWT Access valide du **jeton de service** dont le `common_name` est exactement `ACCESS_PILOT_CLIENT_ID` (une connexion personnelle ou un autre jeton : 403), **et** `Authorization: Bearer <PILOT_TOKEN>`. |
 
 `POST` et `PATCH` sont aussi protégés contre les requêtes intersites (CSRF), avant toute lecture du corps : `Content-Type: application/json` obligatoire (sinon **415** ; un formulaire HTML ne peut pas l'envoyer sans requête préalable CORS, à laquelle le Worker ne répond pas), et **403** si `Sec-Fetch-Site` est présent et différent de `same-origin`, ou si `Origin` est présent et différent de l'origine de la requête. Le pilote envoie `Content-Type: application/json` sur ses `PATCH` ; un client hors navigateur n'envoie ni `Origin` ni `Sec-Fetch-Site`.
@@ -74,7 +74,7 @@ Contrôles, dans l'ordre du § 4.2 :
 4. une seule réponse active : remplace l'ordre `en_attente`, 409 `deja_transmise` après `pris`, 409 `deja_repondue` après `fait` (sauf `kind: action`, où « Pas encore » ne clôt pas la décision) ;
 5. écriture de l'ordre et du journal dans une seule transaction D1.
 
-`id`, `by`, `createdAt`, `expiresAt`, `target`, `question` et `optionLabel` sont fixés par le Worker ; ce que la requête envoie d'autre est ignoré. Réponse **201** : `{ "ordre": Ordre }`.
+`id`, `by`, `createdAt`, `expiresAt`, `target`, `question` et `optionLabel` sont fixés par le Worker ; ce que la requête envoie d'autre est ignoré. `by` vaut toujours l'étiquette `gabin` : seule `ACCESS_ALLOWED_EMAIL` peut répondre, et l'adresse n'est gardée que dans le journal (`who`), pas dans l'ordre que lit le pilote. Réponse **201** : `{ "ordre": Ordre }`.
 
 ### `GET /api/ordres?status=<statut>` (pilote)
 
@@ -86,7 +86,7 @@ Contrôles, dans l'ordre du § 4.2 :
   "type": "repondre",
   "createdAt": "2026-11-26T13:05:00.000Z",
   "expiresAt": "2026-11-26T16:05:00.000Z",
-  "by": "toi@example.org",
+  "by": "gabin",
   "projectId": "ffd-connect",
   "decisionId": "1039-critere-reprise",
   "question": "Quel critère pour reprendre les mises en production sur staging ?",

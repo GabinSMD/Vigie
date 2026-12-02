@@ -142,6 +142,42 @@ describe('GET /api/sessions', () => {
     expect(await response.json()).toEqual({ snapshotAt: null, snapshot: null });
   });
 
+  it("retire les adresses e-mail et numéros de téléphone de l'instantané (seconde ligne, après le pilote)", async () => {
+    const withPersonal = {
+      ...snapshot,
+      sessions: [
+        {
+          id: 'session_01ABC',
+          projectId: 'vigie',
+          role: 'Développeur',
+          title: 'Écrire à gabin@example.org',
+          status: 'attention',
+          statusLabel: 'Attend ton avis',
+          line: 'Rappeler le 06 12 34 56 78',
+          summary: 'Le 02-12-2026, PR #66, commit a63048d : rien à retirer.',
+          events: [{ kind: 'attente', title: 'Appel au +33 6 12 34 56 78', at: '2026-11-24T13:50:00Z' }],
+        },
+      ],
+    };
+    const logs: string[] = [];
+    const response = await handle(get('/api/sessions'), makeEnv(JSON.stringify(withPersonal)), {
+      fetch: fakeGithub().fetch,
+      projets,
+      now: () => NOW,
+      log: (line) => logs.push(line),
+    });
+    const text = await response.text();
+    expect(text).not.toContain('gabin@example.org');
+    expect(text).not.toContain('12 34 56 78');
+    const session = JSON.parse(text).snapshot.sessions[0];
+    expect(session.title).toBe('Écrire à [retiré]');
+    expect(session.line).toBe('Rappeler le [retiré]');
+    expect(session.summary).toBe('Le 02-12-2026, PR #66, commit a63048d : rien à retirer.');
+    expect(session.events[0]).toEqual({ kind: 'attente', title: 'Appel au [retiré]', at: '2026-11-24T13:50:00Z' });
+    // Le journal compte les champs, sans jamais recopier la valeur.
+    expect(logs).toEqual(['sessions: données personnelles retirées de 3 champs de l\'instantané']);
+  });
+
   it('refuse un instantané illisible', async () => {
     for (const bad of ['{pas du json', JSON.stringify({ version: 2, sessions: [] })]) {
       const response = await handle(get('/api/sessions'), makeEnv(bad), { fetch: fakeGithub().fetch, projets, now: () => NOW });
