@@ -1,5 +1,6 @@
 import type { ApiCheck, CiState, Decision, DecisionBlock, DecisionLink, DecisionsResponse } from '../../src/data/api';
 import { parseDecisionBlocks, toDecision, type ParseResult } from '../../src/data/decision';
+import { redactPersonalDataDeep } from '../../src/data/personalData';
 import { looksLikeSecret } from '../../src/data/secrets';
 import type { SessionSnapshot, SnapshotSession } from '../../src/data/snapshot';
 import type { GithubClient } from './github';
@@ -322,5 +323,9 @@ export async function readDecisions(
   );
   const all = [...perProject.flat(), ...(snapshot ? sessionDecisions(snapshot, log) : [])];
   errors.sort((a, b) => a.projectId.localeCompare(b.projectId));
-  return { generatedAt: now.toISOString(), snapshotAt: snapshot?.generatedAt ?? null, decisions: mergeDecisions(all, log), errors };
+  // Les blocs des issues et des PR ne passent pas par le pilote : adresses e-mail et numéros de
+  // téléphone remplacés par « [retiré] », comme dans l'instantané (docs/instantane-sessions.md).
+  const { value: decisions, count } = redactPersonalDataDeep(mergeDecisions(all, log));
+  if (count > 0) log(`decisions: données personnelles retirées de ${count} champs`);
+  return { generatedAt: now.toISOString(), snapshotAt: snapshot?.generatedAt ?? null, decisions, errors };
 }
