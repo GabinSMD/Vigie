@@ -73,7 +73,7 @@ Contrôles, dans l'ordre du § 4.2 :
 4. une seule réponse active : remplace l'ordre `en_attente`, 409 `deja_transmise` après `pris`, 409 `deja_repondue` après `fait` (sauf `kind: action`, où « Pas encore » ne clôt pas la décision) ;
 5. écriture de l'ordre et du journal dans une seule transaction D1.
 
-`id`, `by`, `createdAt`, `expiresAt`, `target`, `question` et `optionLabel` sont fixés par le Worker ; ce que la requête envoie d'autre est ignoré. Réponse **201** : `{ "ordre": Ordre }`.
+`id`, `by`, `createdAt`, `expiresAt`, `target`, `question` et `optionLabel` sont fixés par le Worker ; ce que la requête envoie d'autre est ignoré. `by` vaut toujours l'étiquette `gabin` : seule `ACCESS_ALLOWED_EMAIL` peut répondre, et l'adresse n'est gardée que dans le journal (`who`), pas dans l'ordre que lit le pilote. Réponse **201** : `{ "ordre": Ordre }`.
 
 ### `GET /api/ordres?status=<statut>` (pilote)
 
@@ -85,7 +85,7 @@ Contrôles, dans l'ordre du § 4.2 :
   "type": "repondre",
   "createdAt": "2026-11-26T13:05:00.000Z",
   "expiresAt": "2026-11-26T16:05:00.000Z",
-  "by": "toi@example.org",
+  "by": "gabin",
   "projectId": "ffd-connect",
   "decisionId": "1039-critere-reprise",
   "question": "Quel critère pour reprendre les mises en production sur staging ?",
