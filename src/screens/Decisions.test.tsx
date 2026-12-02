@@ -6,7 +6,7 @@ import { App, Shell } from '../App';
 import type { Decision, DecisionsResponse, Ordre, ProjetsResponse, SessionsResponse } from '../data/api';
 import { buildLiveData } from '../data/live';
 import { DataSetProvider } from '../data/source';
-import { StoreProvider } from '../data/store';
+import { CLOCK_TICK, StoreProvider } from '../data/store';
 
 const go = (hash: string) => {
   window.location.hash = hash;
@@ -489,9 +489,23 @@ function stubApi(answer?: (body: Record<string, string>) => Response | Promise<R
 }
 
 describe('Décisions en données réelles', () => {
+  /* Les données ont des dates fixes : l'heure de l'app est celle des données (sinon tout serait déjà expiré). */
+  beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true, now: NOW }));
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
+  });
+
+  it('une réponse « Envoyée » passe à « Pas partie » à son heure, sans recharger', async () => {
+    vi.setSystemTime(new Date('2026-11-24T16:59:45Z'));
+    renderLive({ ...decisions, decisions: [{ ...decision, answer: { id: 'ord_A', status: 'en_attente', optionId: 'b', createdAt: '2026-11-24T14:00:00Z', expiresAt: '2026-11-24T17:00:00Z' } }] });
+    expect(within(card('Quel nom pour la page ?')).getByText('Envoyée')).toBeInTheDocument();
+    expect(within(card('Quel nom pour la page ?')).getByRole('button', { name: 'Modifier' })).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(CLOCK_TICK));
+    const after = card('Quel nom pour la page ?');
+    expect(within(after).getByText('Pas partie')).toBeInTheDocument();
+    expect(after).toHaveTextContent("Le pilote ne l'a pas prise avant 18 h 00.");
+    expect(within(after).getByRole('button', { name: 'Renvoyer' })).toBeInTheDocument();
   });
 
   it('lit /api/decisions : carte complète, et « Envoyer » dépose l’ordre (plus de « Bientôt »)', async () => {

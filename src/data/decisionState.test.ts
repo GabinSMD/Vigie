@@ -1,5 +1,5 @@
 import type { Decision } from './api';
-import { compareDecisions, decisionView, isOneTap, needsYou, orderedOptions } from './decisionState';
+import { EXPIRED_REASON, compareDecisions, decisionView, isOneTap, latestAnswer, needsYou, orderedOptions } from './decisionState';
 import { mockDecisions } from './mockDecisions';
 import { initialState, reducer } from './store';
 
@@ -57,7 +57,7 @@ describe('état (§ 3.3)', () => {
     ['refuse', 'refusee', false],
   ] as const)('ordre %s → %s', (status, phase, editable) => {
     const d = status ? { ...base, answer: { status, optionId: 'oui', createdAt: base.askedAt, expiresAt: base.askedAt } } : base;
-    expect(decisionView(d)).toMatchObject({ phase, editable });
+    expect(decisionView(d, undefined, undefined, new Date(Date.parse(base.askedAt) - 60_000))).toMatchObject({ phase, editable });
   });
 
   it('une réponse locale passe avant l’ordre connu', () => {
@@ -71,7 +71,35 @@ describe('état (§ 3.3)', () => {
   it('l’ordre renvoyé par le Worker pendant la visite passe avant celui du chargement', () => {
     const d = { ...base, answer: { status: 'expire' as const, optionId: 'oui', createdAt: base.askedAt, expiresAt: base.askedAt } };
     const sent = { id: 'ord_X', status: 'en_attente' as const, optionId: 'non', createdAt: '2026-11-24T15:00:00Z', expiresAt: '2026-11-24T18:00:00Z' };
-    expect(decisionView(d, undefined, sent)).toMatchObject({ phase: 'envoyee', editable: true, answer: { optionId: 'non' } });
+    expect(decisionView(d, undefined, sent, new Date('2026-11-24T15:00:00Z'))).toMatchObject({ phase: 'envoyee', editable: true, answer: { optionId: 'non' } });
+  });
+
+  it('une réponse envoyée dont l’heure est passée devient « Pas partie », sans recharger', () => {
+    const answer = { id: 'ord_X', status: 'en_attente' as const, optionId: 'oui', createdAt: '2026-11-24T14:00:00Z', expiresAt: '2026-11-24T17:00:00Z' };
+    const d = { ...base, answer };
+    expect(decisionView(d, undefined, undefined, new Date('2026-11-24T16:59:59Z'))).toMatchObject({ phase: 'envoyee', editable: true });
+    expect(decisionView(d, undefined, undefined, new Date('2026-11-24T17:00:00Z'))).toMatchObject({
+      phase: 'expiree',
+      editable: false,
+      answer: { expiresAt: '2026-11-24T17:00:00Z', reason: EXPIRED_REASON },
+    });
+    // Un ordre pris n'expire plus : le pilote le transmet.
+    expect(decisionView({ ...base, answer: { ...answer, status: 'pris' } }, undefined, undefined, new Date('2026-11-25T00:00:00Z')).phase).toBe('envoyee');
+  });
+
+  it('le plus à jour des deux ordres : même ordre → le plus avancé ; ordres différents → le plus récent', () => {
+    const at = (h: number) => `2026-11-24T${String(h).padStart(2, '0')}:00:00Z`;
+    const order = (id: string, status: 'en_attente' | 'pris' | 'fait', h: number) => ({ id, status, optionId: 'oui', createdAt: at(h), expiresAt: at(h + 3) });
+    // Données rechargées après le passage du pilote : le Worker sait que l'ordre de la visite est pris.
+    expect(latestAnswer(order('A', 'en_attente', 14), order('A', 'pris', 14))?.status).toBe('pris');
+    // #48 : « Modifier » refusé en 409 → l'app affiche l'ordre chargé comme pris, il ne retombe pas en attente.
+    expect(latestAnswer(order('A', 'pris', 14), order('A', 'en_attente', 14))?.status).toBe('pris');
+    // Nouvel ordre de la visite (Renvoyer) contre ordre expiré du chargement, et l'inverse après rechargement.
+    expect(latestAnswer(order('B', 'en_attente', 15), order('A', 'fait', 14))?.id).toBe('B');
+    expect(latestAnswer(order('A', 'en_attente', 14), order('B', 'fait', 15))?.id).toBe('B');
+    // Refus fabriqué par l'app (sans id) : plus récent que l'ordre chargé, il l'emporte.
+    expect(latestAnswer({ status: 'refuse', optionId: 'oui', createdAt: at(15), expiresAt: at(15) }, order('A', 'en_attente', 14))?.status).toBe('refuse');
+    expect(latestAnswer(undefined, order('A', 'pris', 14))?.id).toBe('A');
   });
 
   it('attendent encore toi : en attente, expirée, refusée', () => {
@@ -82,7 +110,7 @@ describe('état (§ 3.3)', () => {
 describe('données fictives', () => {
   it('couvrent chaque cas et chaque état', () => {
     const all = mockDecisions(Date.parse('2026-11-24T14:00:00Z'));
-    const phases = new Set(all.map((d) => decisionView(d).phase));
+    const phases = new Set(all.map((d) => decisionView(d, undefined, undefined, new Date('2026-11-24T14:00:00Z')).phase));
     expect([...phases].sort()).toEqual(['attente', 'envoyee', 'expiree', 'refusee', 'repondu']);
     expect(all.some(isOneTap)).toBe(true);
     expect(all.some((d) => d.recommended && !isOneTap(d))).toBe(true);
