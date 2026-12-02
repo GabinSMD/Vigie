@@ -135,6 +135,8 @@ const base: Base[] = [
     askedBy: { kind: 'pr', number: 210 },
     source: 'pr',
     askedMinutesAgo: 50,
+    /* § 5.4 : « Pas encore » transmis, l'action revient « En attente » avec la dernière réponse. */
+    answer: { status: 'fait', optionId: 'pas-encore', createdMinutesAgo: 40, doneMinutesAgo: 35, result: 'Transmis à la session' },
   },
   {
     id: '95-hebergement',

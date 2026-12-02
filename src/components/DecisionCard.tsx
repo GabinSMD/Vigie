@@ -121,6 +121,11 @@ export function DecisionCard({ item, primary, disabled, showProject = true, comp
         </p>
       ))}
 
+      {showForm && view.last && !editing && (
+        <p className="det">
+          Dernière réponse : <b className="strong-ink">{optionLabel(d, view.last.optionId)}</b>, le {dateTimeFr(view.last.doneAt ?? view.last.createdAt)}
+        </p>
+      )}
       {showForm ? (
         <AnswerForm
           key={editing ? 'edit' : 'new'}

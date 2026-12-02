@@ -28,6 +28,11 @@ export interface DecisionView {
   answer?: Pick<DecisionAnswer, 'optionId' | 'text' | 'createdAt' | 'expiresAt' | 'doneAt' | 'result' | 'reason'>;
   /** Envoyée et pas encore prise par le pilote : « Modifier » est possible. */
   editable: boolean;
+  /**
+   * `kind: action` revenue « En attente » (§ 5.4) : la dernière réponse transmise (« Pas encore »…), rappelée
+   * au-dessus du formulaire. Une action ne se clôt pas par une réponse : c'est l'agent qui retire la décision.
+   */
+  last?: Pick<DecisionAnswer, 'optionId' | 'text' | 'createdAt' | 'doneAt'>;
 }
 
 export const decisionItemId = (d: Pick<Decision, 'projectId' | 'id'>) => `dec-${d.projectId}-${d.id}`;
@@ -52,6 +57,8 @@ export function decisionView(decision: Decision, local?: LocalAnswer, sent?: Dec
     case 'pris':
       return { phase: 'envoyee', answer: a, editable: false };
     case 'fait':
+      // § 5.4 : une action reste ouverte (« Pas encore » ne la clôt pas) ; le Worker accepte une nouvelle réponse.
+      if (decision.kind === 'action') return { phase: 'attente', editable: false, last: a };
       return { phase: 'repondu', answer: a, editable: false };
     case 'expire':
       return { phase: 'expiree', answer: a, editable: false };
