@@ -5,8 +5,8 @@ Ce que le **pilote** écrit dans KV et que le Worker relit (`GET /api/sessions`)
 - Clé KV : `snapshot`, dans l'espace `VIGIE_SNAPSHOT`.
 - Type TypeScript de référence : [`src/data/snapshot.ts`](../src/data/snapshot.ts) (`SessionSnapshot`).
 - Dates en **ISO 8601 UTC** (`2026-11-24T14:02:00Z`). L'app les transforme en « il y a 12 min » et affiche « Données de 15 h 02 » (heure de Paris) pour l'âge de l'instantané.
-- Pas de coût affiché en V1 (D7). Le champ `costUsd` est facultatif : le pilote peut le remplir s'il le lit, l'app l'ignore.
-- Jamais de clé, de jeton ni de mot de passe dans l'instantané, y compris dans `summary` ou `events`.
+- Pas de coût affiché en V1 (D7). Le champ `costUsd` est facultatif : le pilote le remplit quand `get_session` le donne, l'app l'ignore.
+- Jamais de clé, de jeton, de mot de passe, d'adresse e-mail ni de numéro de téléphone dans l'instantané, y compris dans `summary` ou `events` (voir [Ce que le pilote garantit](#ce-que-le-pilote-garantit)).
 
 ## Forme
 
@@ -116,6 +116,20 @@ Exemple d'une question complète :
 ```
 
 Aucun secret ni lien `claude.ai/code/session_…` : un bloc qui en contient (ou qui y ressemble : préfixes `ghp_`, `sk-`, `AKIA`…, longue chaîne de lettres et de chiffres, `password=`, identifiants dans une adresse ; liste complète dans la spécification § 7) est refusé en entier et n'est jamais recopié. L'app actuelle n'affiche encore que `title`, `detail` et `prRef` ; les autres champs seront lus par le lot 3 (écran).
+
+## Ce que le pilote garantit
+
+Côté pilote, l'écriture est faite par `pilote-cloud/instantane.sh` et l'étape « 0 septies » de `pilote-cloud/consignes.md`, dans `GabinSMD/homelab-config` (issue #117, PR #119, revue de suivi dans la PR #123). Ce travail n'est pas encore sur `main` de homelab-config : il attend sur la branche `feat/117-pilote-instantane-forgejo`, à faire passer par Forgejo (homelab-config#125). Les règles ci-dessous sont celles de cette branche.
+
+- **Quand** : l'instantané est écrit à chaque passage, même quand il n'y a rien à signaler (D6), juste avant la notification du passage.
+- **Liste blanche des clés** : le script vérifie la forme et refuse toute clé hors du format v1 décrit sur cette page, à tous les niveaux (document, `sessions[]`, `events[]`, `disconnected`, `questions[]`, `deliverables[]`). Il vérifie aussi le type des champs facultatifs de `questions[]` (tableau ci-dessus). Un instantané refusé n'est pas écrit : le Worker garde le précédent.
+- **Omission plutôt que `null`** : un champ facultatif inconnu (`ref`, `linkedPr`, `waitingFor`, `disconnected`, `costUsd`) est **omis**, jamais écrit à `null`. Le script refuse `null`.
+- **Secrets** : le même filtre que `looksLikeSecret` (`src/data/secrets.ts`, liste dans [`specs/en-attente-de-reponse.md`](specs/en-attente-de-reponse.md) § 7), plus les liens `claude.ai/code/session_…`. En cas de refus, l'erreur donne le **chemin du champ** (ex. `sessions[2].summary`), jamais sa valeur.
+- **Données personnelles** (décision de Gabin du 27/11/2026, revue de sécurité de homelab-config#119, point 5) : le script refuse aussi les adresses e-mail et les numéros de téléphone (formats français, `+33` ou `0033`, et internationaux en `+`). Avant d'écrire, le pilote les remplace par « [retiré] ». Ce filtre est propre au pilote : il ne fait pas partie de `looksLikeSecret`.
+- **`costUsd`** : recopié depuis `external_metadata.usage.cost_usd` de `get_session` (champ observé le 27/11/2026, voir [`conception-donnees-reelles.md`](conception-donnees-reelles.md) § 6), omis s'il manque. Non affiché en V1 (D7).
+- **Pas encore de `questions[]`** : la lecture des blocs `decision` par le pilote viendra dans une autre PR de homelab-config. D'ici là, les décisions viennent seulement des issues et des PR (lues par le Worker).
+
+**Sujet à part, non codé** : le Worker ne refuse pas les e-mails ni les numéros de téléphone. `GET /api/sessions` renvoie l'instantané tel quel (il ne contrôle que `version`, `generatedAt` et `sessions`), et `GET /api/decisions` ne filtre les questions et livrables qu'avec `looksLikeSecret`. Le Worker pourrait appliquer le même filtre de données personnelles en seconde ligne, sur l'instantané comme sur les blocs `decision` des issues et des PR, qui ne passent pas par le pilote. À traiter dans une issue séparée.
 
 ## Réponse de `GET /api/sessions`
 

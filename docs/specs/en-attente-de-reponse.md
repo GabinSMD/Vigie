@@ -380,6 +380,7 @@ Tant que Vigie n'est pas en ligne, le pilote liste les décisions dans son point
 
   C'est un garde-fou, pas une garantie : la règle reste la vraie protection.
 - **Pilote** : applique le même filtre avant `send_message` ou un commentaire ; en cas de doute, il refuse l'ordre (« Ressemble à un secret ») au lieu de le transmettre.
+- **Pilote, instantané** : en écrivant l'instantané (`pilote-cloud/instantane.sh`, `GabinSMD/homelab-config#117`), le pilote applique le même filtre, plus les liens `claude.ai/code/session_…`, et refuse aussi les **adresses e-mail** et les **numéros de téléphone** (formats français, `+33`/`0033`, internationaux en `+`), qu'il remplace par « [retiré] » avant d'écrire (décision de Gabin du 27/11/2026). C'est le pilote qui l'applique : `looksLikeSecret` ne les refuse pas, et le Worker non plus (sujet à part, voir [`instantane-sessions.md`](../instantane-sessions.md#ce-que-le-pilote-garantit)).
 - Rien de tout cela n'est affiché, journalisé ni recopié dans l'instantané : un texte refusé n'est pas stocké.
 
 ## 8. Découpage en lots d'implémentation

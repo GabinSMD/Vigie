@@ -14,7 +14,7 @@ Ce qui ne change pas : l'état des sessions affiché dans Vigie vient toujours d
 
 1. `GET /api/ordres?status=en_attente` (mêmes identifiants que le pilote, [`api-ordres.md`](./api-ordres.md) § 2).
 2. Il ne retient que les ordres `repondre` dont la cible est une **session**. Les cibles `issue`, `pr` et `dependabot` restent `en_attente` pour le pilote.
-3. Pour chacun : `PATCH {status: "pris"}`. Sur 409 (expiré, remplacé, ou déjà pris par le pilote), il passe au suivant.
+3. Pour chacun : `PATCH {status: "pris"}`. Sur 409 (expiré au bout de 3 h, D10 ; remplacé ; ou déjà pris par le pilote), il passe au suivant.
 4. Il repasse `looksLikeSecret` sur le texte. S'il ressemble à un secret : `refuse`, « Ressemble à un secret », rien n'est envoyé.
 5. Il envoie le gabarit fixe du § 4.4 de la [spécification](./specs/en-attente-de-reponse.md) sur l'entrée standard de la CLI. Le texte n'est jamais un argument de commande, et une suite de tirets ne peut pas fermer le bloc.
 6. Puis il note le résultat :
