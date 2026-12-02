@@ -1,3 +1,4 @@
+import { nextPilotPass } from '../data/ordre';
 const dollars = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** 6.35 → « 6,35 $ » (espace insécable avant le symbole). */
@@ -65,12 +66,14 @@ export function dateTimeFr(iso: string): string {
 }
 
 /**
- * Prochain passage du pilote après `iso` (D6 : toutes les heures, de 8 h à 21 h, heure de Paris) :
- * « vers 15 h », « demain vers 8 h » ou « vers 8 h » avant l'ouverture.
+ * Prochain passage du pilote après `iso`, en texte : « vers 15 h », « vers 8 h » avant l'ouverture,
+ * « demain vers 8 h » le soir. L'heure vient de `nextPilotPass` (D6, `src/data/ordre.ts`), la même que celle
+ * qui fixe l'expiration (D10) : une seule définition des passages.
  */
 export function nextPilotPassFr(iso: string): string {
-  const { hour } = parisParts(iso);
-  if (hour < 8) return 'vers 8 h';
-  if (hour >= 21) return 'demain vers 8 h';
-  return `vers ${hour + 1} h`;
+  const pass = nextPilotPass(new Date(iso)).toISOString();
+  const from = parisParts(iso);
+  const at = parisParts(pass);
+  const sameDay = from.day === at.day && from.month === at.month;
+  return `${sameDay ? '' : 'demain '}vers ${at.hour} h`;
 }
