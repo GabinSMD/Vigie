@@ -23,5 +23,6 @@ jobs:
     permissions:
       pull-requests: write
     # Pinned by commit SHA: shared-workflows has no tags, so the comment names
-    # the branch and the commit date. Bump it by hand to pick up changes.
-    uses: GabinSMD/shared-workflows/.github/workflows/strip-platform-footer.yml@7f6f805797cf317bcb0b668f0493abbee56c9234 # main 2026-11-25
+    # the branch and the commit date. Dependabot (github-actions) proposes new
+    # SHAs but leaves this comment: fix the date when merging its PR.
+    uses: GabinSMD/shared-workflows/.github/workflows/strip-platform-footer.yml@d50f644039782c5f0b3a5b1a856837989455b823 # main 2026-12-01

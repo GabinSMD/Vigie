@@ -323,7 +323,7 @@ export function readVar(toml, key) {
 
 /** Remplace une variable existante de `[vars]` (valeur sans guillemet ni retour à la ligne). */
 export function setVar(toml, key, value) {
-  if (!/^[\w.:/-]{1,200}$/.test(value)) throw new Error(`Valeur inattendue pour ${key}.`);
+  if (!/^[\w.:/@+-]{1,200}$/.test(value)) throw new Error(`Valeur inattendue pour ${key}.`);
   const lines = toml.split('\n');
   const section = sectionOf(lines, '[vars]');
   if (!section) throw new Error('Section [vars] introuvable dans wrangler.toml.');
@@ -335,6 +335,24 @@ export function setVar(toml, key, value) {
   }
   throw new Error(`Variable ${key} introuvable dans [vars].`);
 }
+
+/**
+ * Retire une variable de `[vars]` si elle y est (sinon rend le texte inchangé). Sert aux variables devenues
+ * des secrets Wrangler : un même nom ne peut pas être à la fois variable et secret au déploiement.
+ */
+export function removeVar(toml, key) {
+  const lines = toml.split('\n');
+  const section = sectionOf(lines, '[vars]');
+  if (!section) return toml;
+  const pattern = new RegExp(`^\\s*${key}\\s*=`);
+  const index = lines.findIndex((line, i) => i >= section.start && i < section.end && pattern.test(line));
+  if (index === -1) return toml;
+  lines.splice(index, 1);
+  return lines.join('\n');
+}
+
+/** Variables de `[vars]` devenues des secrets Wrangler (#52) : retirées de wrangler.toml par la mise en route. */
+export const VARS_NOW_SECRETS = Object.freeze(['ACCESS_ALLOWED_EMAIL']);
 
 /** Trouve la base D1 de Vigie dans `wrangler d1 list --json`. */
 export const findD1Database = (list, name = 'vigie') => list.find((db) => db.name === name) ?? null;
@@ -434,6 +452,8 @@ export function accessAppBody({ host, email, serviceTokenId }) {
     type: 'self_hosted',
     domain: host,
     session_duration: '24h',
+    // Le cookie d'Access n'accompagne pas les requêtes venues d'un autre site (défense contre le CSRF, avec le Worker).
+    same_site_cookie_attribute: 'lax',
     app_launcher_visible: false,
     auto_redirect_to_identity: false,
     policies,
@@ -466,6 +486,7 @@ export const findAccessApp = (apps, host) =>
  */
 export function accessAppUpToDate(app, { host, email, serviceTokenId }) {
   if (!app || app.domain !== host || app.type !== 'self_hosted') return false;
+  if (app.same_site_cookie_attribute !== 'lax' && app.same_site_cookie_attribute !== 'strict') return false;
   const policies = app.policies ?? [];
   if (policies.length !== (serviceTokenId ? 2 : 1)) return false;
   const allow = policies.find((p) => p.decision === 'allow');

@@ -45,6 +45,7 @@ import {
   readDomain,
   readKvId,
   readVar,
+  removeVar,
   replacePilotToken,
   sameState,
   secretAction,
@@ -52,6 +53,7 @@ import {
   setDomain,
   setKvId,
   setVar,
+  VARS_NOW_SECRETS,
   toPkcs8,
 } from './mise-en-route/lib.mjs';
 
@@ -571,10 +573,15 @@ async function stepAccess(state) {
 
 /**
  * File des ordres (docs/api-ordres.md) : base D1 et ses tables, jeton de service Access du pilote,
- * variables ACCESS_TEAM_DOMAIN et ACCESS_AUD. Peut se lancer seule sur un Vigie déjà en place :
+ * variables ACCESS_TEAM_DOMAIN, ACCESS_AUD et ACCESS_PILOT_CLIENT_ID (ACCESS_ALLOWED_EMAIL est un secret,
+ * posé à l'étape secrets). Peut se lancer seule sur un Vigie déjà en place :
  * `npm run mise-en-route -- --from ordres`.
  */
+/** Vrai dès que l'étape ordres a tourné dans ce lancement : elle retire de [vars] les variables devenues secrets. */
+let ordresRan = false;
+
 async function stepOrdres(state) {
+  ordresRan = true;
   await cloudflareLogin(state);
   const env = state.accountId ? { CLOUDFLARE_ACCOUNT_ID: state.accountId } : {};
   const toml = await readFile(TOML, 'utf8');
@@ -608,7 +615,7 @@ async function stepOrdres(state) {
     say(`  ${dim('[simulation]')} GET ${CF}/accounts/<compte>/access/service_tokens, puis POST « ${PILOT_SERVICE_TOKEN} » s'il n'existe pas`);
     say(`  ${dim('[simulation]')} PUT de l'application Access : règle « Service Auth » pour ce jeton, en plus de ton adresse`);
     say(`  ${dim('[simulation]')} GET ${CF}/accounts/<compte>/access/organizations (domaine de l'équipe) et aud de l'application`);
-    say(`  ${dim('[simulation]')} worker/wrangler.toml : [vars] ACCESS_TEAM_DOMAIN et ACCESS_AUD`);
+    say(`  ${dim('[simulation]')} worker/wrangler.toml : [vars] ACCESS_TEAM_DOMAIN, ACCESS_AUD et ACCESS_PILOT_CLIENT_ID (ACCESS_ALLOWED_EMAIL retirée si présente)`);
     return;
   }
   await askCfToken(CF_RIGHTS);
@@ -641,9 +648,22 @@ async function stepOrdres(state) {
   const org = await cloudflare(`/accounts/${state.accountId}/access/organizations`);
   if (!org?.auth_domain || !app?.aud) throw new Stop('Domaine de l\'équipe Access ou aud de l\'application introuvable.');
   const current = await readFile(TOML, 'utf8');
-  const next = setVar(setVar(current, 'ACCESS_TEAM_DOMAIN', org.auth_domain), 'ACCESS_AUD', app.aud);
+  const vars = {
+    ACCESS_TEAM_DOMAIN: org.auth_domain,
+    ACCESS_AUD: app.aud,
+    // Seul ce jeton de service ouvre les routes du pilote.
+    ACCESS_PILOT_CLIENT_ID: token.client_id,
+  };
+  // ACCESS_ALLOWED_EMAIL (D2) est un secret posé à l'étape secrets, pas une variable : ton adresse n'entre pas dans
+  // le dépôt public. Une ligne laissée par une mise en route antérieure (#48) est retirée, sinon le déploiement échoue.
+  const cleaned = VARS_NOW_SECRETS.reduce((toml, key) => removeVar(toml, key), current);
+  const next = Object.entries(vars).reduce((toml, [key, value]) => setVar(toml, key, value), cleaned);
   if (next === current) ok('worker/wrangler.toml : variables Access déjà à jour.');
-  else await act(`worker/wrangler.toml : ACCESS_TEAM_DOMAIN = ${org.auth_domain}, ACCESS_AUD`, () => writeFile(TOML, next));
+  else {
+    const removed = VARS_NOW_SECRETS.filter((key) => readVar(current, key) !== null);
+    const what = [...Object.keys(vars), ...removed.map((key) => `${key} retirée (devient un secret)`)].join(', ');
+    await act(`worker/wrangler.toml : ${what}`, () => writeFile(TOML, next));
+  }
   if (readVar(next, 'ACCESS_AUD') !== app.aud) throw new Stop('ACCESS_AUD non écrit.');
 }
 
@@ -662,6 +682,14 @@ async function stepDeploy(state) {
 
 async function stepSecrets(state) {
   const env = state.accountId ? { CLOUDFLARE_ACCOUNT_ID: state.accountId } : {};
+  // Une variable du même nom encore dans [vars] (mise en route antérieure à #52) ferait échouer le secret et le déploiement.
+  const toml = await readFile(TOML, 'utf8');
+  const leftover = VARS_NOW_SECRETS.filter((key) => readVar(toml, key) !== null);
+  if (leftover.length) {
+    // En simulation, l'étape ordres n'écrit rien : si elle a tourné, la vraie mise en route aura retiré la ligne ici.
+    if (DRY && ordresRan) say(`  ${dim('[simulation]')} ${leftover.join(', ')} encore dans [vars] : retirée par l'étape ordres avant cette étape`);
+    else throw new Stop(`${leftover.join(', ')} encore dans [vars] de worker/wrangler.toml : reprends avec --from ordres, qui la retire.`);
+  }
   let present = [];
   if (!DRY) {
     const list = await wrangler(['secret', 'list', '--format', 'json'], { capture: true, env, allowFail: true });
@@ -673,6 +701,14 @@ async function stepSecrets(state) {
     GITHUB_APP_ID: { available: Boolean(state.appId), value: async () => String(state.appId) },
     GITHUB_APP_PRIVATE_KEY: { available: existsSync(PEM_PKCS8), value: async () => readFile(PEM_PKCS8, 'utf8') },
     GITHUB_INSTALLATIONS: { available: Boolean(state.installations), value: async () => state.installations },
+    // D2 : la seule adresse qui peut répondre, comparée exactement par le Worker. Secret plutôt que variable pour
+    // ne pas publier ton adresse dans le dépôt (#52). Valeur connue ici et sans effet de bord : reposée à chaque
+    // passage tant que l'adresse est connue, pour suivre un changement d'adresse.
+    ACCESS_ALLOWED_EMAIL: {
+      available: Boolean(state.email),
+      replace: Boolean(state.email) || options.from === 'secrets',
+      value: async () => state.email?.trim().toLowerCase(),
+    },
     // Généré ici, jamais écrit dans le dépôt ; la même valeur va dans les secrets du pilote (affichée au nettoyage).
     PILOT_TOKEN: {
       available: true,

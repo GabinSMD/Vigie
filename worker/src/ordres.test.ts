@@ -1,9 +1,9 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { DecisionsResponse, Ordre, OrdreResponse, OrdresResponse } from '../../src/data/api';
 import { SECRET_WARNING, orderExpiresAt } from '../../src/data/ordre';
-import { resetAccessCache, teamIssuer, verifyAccess } from './access';
+import { CERTS_FORCE_MIN_MS, resetAccessCache, teamIssuer, verifyAccess } from './access';
 import { handle, type Deps, type Env } from './index';
-import { newOrdreId } from './ordres';
+import { ABANDONED_REASON, TAKEN_TTL_MS, newOrdreId } from './ordres';
 import { AUD, CERTS_URL, TEAM, claims, makeTeam, type TestTeam } from './test/access';
 import { fakeD1 } from './test/d1';
 
@@ -123,6 +123,8 @@ function setup(overrides: Partial<Env> = {}) {
     ACCESS_TEAM_DOMAIN: TEAM,
     ACCESS_AUD: AUD,
     PILOT_TOKEN,
+    ACCESS_ALLOWED_EMAIL: 'Gabin@Example.org ',
+    ACCESS_PILOT_CLIENT_ID: PILOTE.common_name,
     ...overrides,
   };
   const deps: Deps = { fetch: fakeFetch(), projets, now: () => now, log: (l) => logs.push(l) };
@@ -147,7 +149,7 @@ async function asUser(ctx: Ctx, body: unknown, who: { email: string } | { common
 
 async function asPilot(ctx: Ctx, method: 'GET' | 'PATCH', path: string, body?: unknown, token: string | null = PILOT_TOKEN) {
   const jwt = await team.sign(claims(ctx.deps.now().getTime(), PILOTE));
-  const headers: Record<string, string> = { 'Cf-Access-Jwt-Assertion': jwt };
+  const headers: Record<string, string> = { 'Cf-Access-Jwt-Assertion': jwt, 'Content-Type': 'application/json' };
   if (token !== null) headers.Authorization = `Bearer ${token}`;
   return handle(new Request(url(path), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), ctx.env, ctx.deps);
 }
@@ -201,6 +203,101 @@ describe('POST /api/ordres : contrôle 1, identité Access', () => {
   });
 });
 
+describe('POST et PATCH /api/ordres : requêtes intersites (CSRF) et rôles', () => {
+  const post = async (ctx: Ctx, headers: Record<string, string>) => {
+    const jwt = await team.sign(claims(NOW.getTime(), GABIN));
+    return handle(
+      new Request(url('/api/ordres'), { method: 'POST', headers: { 'Cf-Access-Jwt-Assertion': jwt, ...headers }, body: JSON.stringify(answer('1039-critere-reprise', 'trois-verts')) }),
+      ctx.env,
+      ctx.deps,
+    );
+  };
+
+  it('415 sans `Content-Type: application/json` (formulaire « simple »), rien écrit', async () => {
+    const ctx = setup();
+    for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x']) {
+      expect((await post(ctx, { 'Content-Type': type })).status).toBe(415);
+    }
+    expect((await post(ctx, {})).status).toBe(415);
+    expect(ctx.count('ordres')).toBe(0);
+    expect(ctx.count('journal')).toBe(0);
+  });
+
+  it('403 si `Origin` ou `Sec-Fetch-Site` désignent un autre site, rien écrit ; même origine acceptée', async () => {
+    const ctx = setup();
+    const json = { 'Content-Type': 'application/json' };
+    expect((await post(ctx, { ...json, Origin: 'https://attaquant.example.com' })).status).toBe(403);
+    expect((await post(ctx, { ...json, Origin: 'null' })).status).toBe(403);
+    expect((await post(ctx, { ...json, 'Sec-Fetch-Site': 'cross-site' })).status).toBe(403);
+    expect((await post(ctx, { ...json, 'Sec-Fetch-Site': 'same-site' })).status).toBe(403);
+    expect(ctx.count('ordres')).toBe(0);
+    expect(ctx.count('journal')).toBe(0);
+    expect((await post(ctx, { 'Content-Type': 'application/json; charset=utf-8', Origin: 'https://vigie.example.org', 'Sec-Fetch-Site': 'same-origin' })).status).toBe(201);
+  });
+
+  it('PATCH du pilote : même garde (415 et 403), ordre inchangé', async () => {
+    const ctx = setup();
+    const ordre = await created(await asUser(ctx, answer('1039-critere-reprise', 'trois-verts')));
+    const jwt = await team.sign(claims(NOW.getTime(), PILOTE));
+    const patch = (headers: Record<string, string>) =>
+      handle(
+        new Request(url(`/api/ordres/${ordre.id}`), {
+          method: 'PATCH',
+          headers: { 'Cf-Access-Jwt-Assertion': jwt, Authorization: `Bearer ${PILOT_TOKEN}`, ...headers },
+          body: JSON.stringify({ status: 'pris' }),
+        }),
+        ctx.env,
+        ctx.deps,
+      );
+    expect((await patch({ 'Content-Type': 'text/plain' })).status).toBe(415);
+    expect((await patch({ 'Content-Type': 'application/json', Origin: 'https://attaquant.example.com' })).status).toBe(403);
+    expect(ctx.sqlite.prepare('SELECT status FROM ordres').all()).toEqual([{ status: 'en_attente' }]);
+  });
+
+  it('D2 : une autre adresse, même avec un JWT valide, reçoit 403 et rien n\'est écrit', async () => {
+    const ctx = setup();
+    const response = await asUser(ctx, answer('1039-critere-reprise', 'trois-verts'), { email: 'intrus@example.com' });
+    expect(response.status).toBe(403);
+    expect(ctx.count('ordres')).toBe(0);
+    expect(ctx.count('journal')).toBe(0);
+    // Pas de comparaison par suffixe ni par inclusion.
+    expect((await asUser(ctx, answer('1039-critere-reprise', 'trois-verts'), { email: 'xgabin@example.org' })).status).toBe(403);
+    expect((await asUser(ctx, answer('1039-critere-reprise', 'trois-verts'), { email: 'gabin@example.org.evil.com' })).status).toBe(403);
+    expect(ctx.count('ordres')).toBe(0);
+  });
+
+  it('ACCESS_ALLOWED_EMAIL absente : 401 access_not_configured', async () => {
+    for (const ACCESS_ALLOWED_EMAIL of [undefined, '  ']) {
+      const ctx = setup({ ACCESS_ALLOWED_EMAIL });
+      const response = await asUser(ctx, answer('1039-critere-reprise', 'trois-verts'));
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({ error: 'access_not_configured' });
+    }
+  });
+
+  it('routes du pilote : une connexion personnelle avec le bon jeton reçoit 403 (GET et PATCH)', async () => {
+    const ctx = setup();
+    const ordre = await created(await asUser(ctx, answer('1039-critere-reprise', 'trois-verts')));
+    const jwt = await team.sign(claims(NOW.getTime(), GABIN));
+    const headers = { 'Cf-Access-Jwt-Assertion': jwt, Authorization: `Bearer ${PILOT_TOKEN}`, 'Content-Type': 'application/json' };
+    expect((await handle(new Request(url('/api/ordres'), { headers }), ctx.env, ctx.deps)).status).toBe(403);
+    const patch = new Request(url(`/api/ordres/${ordre.id}`), { method: 'PATCH', headers, body: JSON.stringify({ status: 'pris' }) });
+    expect((await handle(patch, ctx.env, ctx.deps)).status).toBe(403);
+    expect(ctx.sqlite.prepare('SELECT status FROM ordres').all()).toEqual([{ status: 'en_attente' }]);
+  });
+
+  it('routes du pilote : un autre jeton de service reçoit 403 ; ACCESS_PILOT_CLIENT_ID absent : 401', async () => {
+    const ctx = setup();
+    const jwt = await team.sign(claims(NOW.getTime(), { common_name: 'autre-client.access' }));
+    const headers = { 'Cf-Access-Jwt-Assertion': jwt, Authorization: `Bearer ${PILOT_TOKEN}` };
+    expect((await handle(new Request(url('/api/ordres'), { headers }), ctx.env, ctx.deps)).status).toBe(403);
+    const ctx2 = setup({ ACCESS_PILOT_CLIENT_ID: undefined });
+    const response = await asPilot(ctx2, 'GET', '/api/ordres');
+    expect(response.status).toBe(401);
+    expect(await response.json()).toMatchObject({ error: 'access_not_configured' });
+  });
+});
+
 describe('POST /api/ordres : contrôles 2 et 3', () => {
   it('404 pour une décision ou un projet inconnus', async () => {
     const ctx = setup();
@@ -219,7 +316,11 @@ describe('POST /api/ordres : contrôles 2 et 3', () => {
   it('400 pour un corps illisible', async () => {
     const ctx = setup();
     const jwt = await team.sign(claims(NOW.getTime(), GABIN));
-    const response = await handle(new Request(url('/api/ordres'), { method: 'POST', headers: { 'Cf-Access-Jwt-Assertion': jwt }, body: '{pas du json' }), ctx.env, ctx.deps);
+    const response = await handle(
+      new Request(url('/api/ordres'), { method: 'POST', headers: { 'Cf-Access-Jwt-Assertion': jwt, 'Content-Type': 'application/json' }, body: '{pas du json' }),
+      ctx.env,
+      ctx.deps,
+    );
     expect(response.status).toBe(400);
   });
 
@@ -262,7 +363,7 @@ describe('POST /api/ordres : écriture', () => {
       type: 'repondre',
       createdAt: '2026-11-26T13:05:00.000Z',
       expiresAt: '2026-11-26T16:05:00.000Z',
-      by: 'gabin@example.org',
+      by: 'gabin',
       projectId: 'vigie',
       decisionId: '1039-critere-reprise',
       question: 'Quel critère pour reprendre les mises en production sur staging ?',
@@ -276,8 +377,10 @@ describe('POST /api/ordres : écriture', () => {
     expect(ctx.journal()).toEqual([
       expect.objectContaining({ who: 'gabin@example.org', action: 'creer', ordre_id: ordre.id, decision_id: '1039-critere-reprise', option_id: 'trois-verts', result: 'en_attente' }),
     ]);
-    // Le journal ne recopie jamais le texte.
+    // Le journal ne recopie jamais le texte ; l'adresse n'y est que dans `who`, jamais dans l'ordre.
     expect(JSON.stringify(ctx.journal())).not.toContain('repasse');
+    expect(JSON.stringify(ordre)).not.toContain('@');
+    expect(ctx.sqlite.prepare('SELECT by FROM ordres').all()).toEqual([{ by: 'gabin' }]);
   });
 
   it('accepte un oui/non sans texte, et la réponse à un livrable', async () => {
@@ -360,6 +463,8 @@ describe('ordres côté pilote', () => {
     expect(ok.status).toBe(200);
     const body = (await ok.json()) as OrdresResponse;
     expect(body.ordres.map((o) => [o.decisionId, o.status, o.text])).toEqual([['1039-critere-reprise', 'en_attente', undefined]]);
+    // L'adresse de Gabin ne circule pas jusqu'au pilote.
+    expect(JSON.stringify(body)).not.toContain('gabin@example.org');
     expect(ctx.logs.join('\n')).not.toContain(PILOT_TOKEN);
   });
 
@@ -432,6 +537,75 @@ describe('ordres côté pilote', () => {
   });
 });
 
+describe('ordre pris puis abandonné par le pilote', () => {
+  /** Dépose un ordre et le fait prendre par le pilote ; renvoie l'ordre et l'heure de la prise. */
+  async function taken(ctx: Ctx) {
+    const ordre = await created(await asUser(ctx, answer('1039-critere-reprise', 'trois-verts', 'Le texte')));
+    const at = new Date(NOW.getTime() + 60_000);
+    ctx.setNow(at);
+    expect((await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'pris' })).status).toBe(200);
+    return { ordre, at };
+  }
+  const decisionAnswer = async (ctx: Ctx) =>
+    ((await (await handle(new Request(url('/api/decisions')), ctx.env, ctx.deps)).json()) as DecisionsResponse).decisions.find((d) => d.id === '1039-critere-reprise')!
+      .answer;
+
+  it('avant 2 h : toujours « pris » et 409 « Déjà transmise »', async () => {
+    const ctx = setup();
+    const { ordre, at } = await taken(ctx);
+    ctx.setNow(new Date(at.getTime() + TAKEN_TTL_MS - 60_000));
+    expect(await decisionAnswer(ctx)).toMatchObject({ status: 'pris' });
+    for (const status of ['pris', 'fait', 'refuse']) expect((await asPilot(ctx, 'GET', `/api/ordres?status=${status}`)).status).toBe(200);
+    const pris = ((await (await asPilot(ctx, 'GET', '/api/ordres?status=pris')).json()) as OrdresResponse).ordres;
+    expect(pris.map((o) => o.id)).toEqual([ordre.id]);
+    const response = await asUser(ctx, answer('1039-critere-reprise', 'taux'));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: 'deja_transmise' });
+  });
+
+  it('après 2 h : rendu « refuse » avec la raison, sans écriture', async () => {
+    const ctx = setup();
+    const { at } = await taken(ctx);
+    ctx.setNow(new Date(at.getTime() + TAKEN_TTL_MS));
+    expect(await decisionAnswer(ctx)).toMatchObject({ status: 'refuse', reason: ABANDONED_REASON });
+    const list = async (status: string) => ((await (await asPilot(ctx, 'GET', `/api/ordres?status=${status}`)).json()) as OrdresResponse).ordres;
+    // Plus dans les ordres pris : dans les refusés, avec la raison.
+    expect(await list('pris')).toEqual([]);
+    expect((await list('refuse')).map((o) => [o.status, o.reason])).toEqual([['refuse', ABANDONED_REASON]]);
+    expect(ctx.sqlite.prepare('SELECT status FROM ordres').all()).toEqual([{ status: 'pris' }]);
+  });
+
+  it('après 2 h : une nouvelle réponse part, l\'ancien ordre passe à `refuse` et le journal le dit', async () => {
+    const ctx = setup();
+    const { ordre, at } = await taken(ctx);
+    const later = new Date(at.getTime() + TAKEN_TTL_MS + 60_000);
+    ctx.setNow(later);
+    const again = await created(await asUser(ctx, answer('1039-critere-reprise', 'taux')));
+    expect(ctx.sqlite.prepare('SELECT id, status, reason, done_at FROM ordres ORDER BY created_at').all()).toEqual([
+      { id: ordre.id, status: 'refuse', reason: ABANDONED_REASON, done_at: later.toISOString() },
+      { id: again.id, status: 'en_attente', reason: null, done_at: null },
+    ]);
+    expect(ctx.journal().map((j) => [j.who, j.action, j.ordre_id])).toEqual([
+      ['gabin@example.org', 'creer', ordre.id],
+      ['pilote', 'prendre', ordre.id],
+      ['vigie', 'refuse', ordre.id],
+      ['gabin@example.org', 'creer', again.id],
+    ]);
+    // Le pilote qui finit en retard l'ancien ordre est refusé : la nouvelle réponse fait foi.
+    expect((await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'fait', result: 'Transmis à la session' })).status).toBe(409);
+  });
+
+  it('après 2 h sans nouvelle réponse, le pilote peut encore la terminer', async () => {
+    const ctx = setup();
+    const { ordre, at } = await taken(ctx);
+    ctx.setNow(new Date(at.getTime() + TAKEN_TTL_MS + 60_000));
+    const done = await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'fait', result: 'Transmis à la session' });
+    expect(done.status).toBe(200);
+    expect(((await done.json()) as OrdreResponse).ordre).toMatchObject({ status: 'fait', result: 'Transmis à la session' });
+    expect(await decisionAnswer(ctx)).toMatchObject({ status: 'fait' });
+  });
+});
+
 describe('GET /api/decisions avec les ordres', () => {
   it("joint l'ordre le plus récent à chaque décision ; un ordre en attente expiré est rendu `expire`", async () => {
     const ctx = setup();
@@ -483,9 +657,58 @@ describe('vérification Access', () => {
     expect(await verifyAccess(await req(), env, fetchFn, t)).toEqual({ ok: true, identity: { kind: 'user', email: 'gabin@example.org' } });
     expect(await verifyAccess(await req(), env, fetchFn, t)).toMatchObject({ ok: true });
     expect(calls.filter((c) => c === CERTS_URL)).toHaveLength(1);
-    const unknown = new Request(url('/'), { headers: { 'Cf-Access-Jwt-Assertion': await team.sign(claims(t, GABIN), { kid: 'autre' }) } });
-    expect(await verifyAccess(unknown, env, fetchFn, t)).toEqual({ ok: false, reason: 'unknown_key' });
+    const unknown = async (at: number) =>
+      new Request(url('/'), { headers: { 'Cf-Access-Jwt-Assertion': await team.sign(claims(at, GABIN), { kid: 'autre' }) } });
+    // Certificats lus il y a moins d'une minute : pas de relecture pour un kid inconnu.
+    expect(await verifyAccess(await unknown(t), env, fetchFn, t)).toEqual({ ok: false, reason: 'unknown_key' });
+    expect(calls.filter((c) => c === CERTS_URL)).toHaveLength(1);
+    // Plus d'une minute après : une relecture forcée…
+    const t2 = t + CERTS_FORCE_MIN_MS;
+    expect(await verifyAccess(await unknown(t2), env, fetchFn, t2)).toEqual({ ok: false, reason: 'unknown_key' });
     expect(calls.filter((c) => c === CERTS_URL)).toHaveLength(2);
+    // … puis plus aucune pendant une minute, même avec beaucoup de kid inconnus.
+    for (let i = 1; i <= 20; i++) {
+      expect(await verifyAccess(await unknown(t2 + i * 1000), env, fetchFn, t2 + i * 1000)).toEqual({ ok: false, reason: 'unknown_key' });
+    }
+    expect(calls.filter((c) => c === CERTS_URL)).toHaveLength(2);
+  });
+
+  it('une clé tournée est trouvée par la relecture forcée, une fois la minute passée', async () => {
+    const calls: string[] = [];
+    const env = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD };
+    const t = NOW.getTime();
+    let keys = { keys: [] as JsonWebKey[] };
+    const fetchFn: Deps['fetch'] = async (input) => {
+      calls.push(input);
+      return new Response(JSON.stringify(keys), { status: 200 });
+    };
+    const req = async (at: number) => new Request(url('/'), { headers: { 'Cf-Access-Jwt-Assertion': await team.sign(claims(at, GABIN)) } });
+    // Première lecture : la clé n'est pas encore publiée.
+    expect(await verifyAccess(await req(t), env, fetchFn, t)).toEqual({ ok: false, reason: 'unknown_key' });
+    keys = team.certs;
+    const t2 = t + CERTS_FORCE_MIN_MS;
+    expect(await verifyAccess(await req(t2), env, fetchFn, t2)).toMatchObject({ ok: true });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('certificats injoignables : au plus une relecture forcée par minute', async () => {
+    const calls: string[] = [];
+    const env = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD };
+    const t = NOW.getTime();
+    let up = true;
+    const fetchFn: Deps['fetch'] = async (input) => {
+      calls.push(input);
+      return up ? new Response(JSON.stringify(team.certs), { status: 200 }) : new Response('', { status: 500 });
+    };
+    const unknown = async (at: number) =>
+      new Request(url('/'), { headers: { 'Cf-Access-Jwt-Assertion': await team.sign(claims(at, GABIN), { kid: 'autre' }) } });
+    await verifyAccess(await unknown(t), env, fetchFn, t);
+    up = false;
+    const t2 = t + CERTS_FORCE_MIN_MS;
+    expect(await verifyAccess(await unknown(t2), env, fetchFn, t2)).toEqual({ ok: false, reason: 'certs_unavailable' });
+    // Les clés déjà lues restent ; la relecture n'est pas retentée avant une minute.
+    expect(await verifyAccess(await unknown(t2 + 1000), env, fetchFn, t2 + 1000)).toEqual({ ok: false, reason: 'unknown_key' });
+    expect(calls).toHaveLength(2);
   });
 
   it("reconnaît un jeton de service et refuse si les certificats sont injoignables", async () => {

@@ -16,16 +16,19 @@ App (toi, connexion Access)          Worker Vigie (D1 : ordres + journal)       
 
 - Liste fermée de types : `repondre` seulement en V1. Tout autre type est refusé (422) par le Worker et doit être ignoré par le pilote.
 - Cycle de vie : `en_attente` → `pris` → `fait` | `refuse`. Un ordre `en_attente` non pris avant `expiresAt` devient `expire` (D10). Un nouvel envoi de l'app remplace l'ordre encore `en_attente` (l'ancien passe à `refuse`, « Remplacée par une nouvelle réponse. ») ; après `pris`, l'app reçoit 409 « Déjà transmise ».
+- **Ordre abandonné** : un ordre `pris` sans `fait` ni `refuse` **2 h** après `takenAt` (le pilote s'est arrêté en route) est rendu `refuse`, avec la raison « Le pilote l'a prise sans la terminer : elle a peut-être été transmise, vérifie avant de répondre à nouveau. ». La carte propose alors « Répondre à nouveau » ; ce nouvel envoi écrit `refuse` sur l'ancien ordre (journal : `vigie`, `refuse`) et part normalement. Tant qu'aucune nouvelle réponse n'est arrivée, le pilote peut encore terminer l'ordre (`fait` ou `refuse`) ; après, son `PATCH` reçoit 409.
 - Chaque création, prise, fin ou refus est recopié dans la table `journal` (qui, quoi, quand, option, résultat). **Jamais le texte** de la réponse, et un texte refusé (secret, trop long…) n'est ni stocké ni journalisé.
 
 ## 2. Authentification
 
 | Route | Qui | Exigé |
 | --- | --- | --- |
-| `POST /api/ordres` | toi, depuis l'app | JWT Access valide d'une **personne** (`email`). Un jeton de service reçoit 403 : le pilote ne crée jamais d'ordre. |
-| `GET /api/ordres`, `PATCH /api/ordres/:id` | le pilote | JWT Access valide (jeton de service « Vigie pilote ») **et** `Authorization: Bearer <PILOT_TOKEN>`. |
+| `POST /api/ordres` | toi, depuis l'app | JWT Access valide d'une **personne** dont l'`email` est exactement `ACCESS_ALLOWED_EMAIL` (secret Wrangler ; casse et espaces autour ignorés), sinon 403. Un jeton de service reçoit 403 : le pilote ne crée jamais d'ordre. |
+| `GET /api/ordres`, `PATCH /api/ordres/:id` | le pilote | JWT Access valide du **jeton de service** dont le `common_name` est exactement `ACCESS_PILOT_CLIENT_ID` (une connexion personnelle ou un autre jeton : 403), **et** `Authorization: Bearer <PILOT_TOKEN>`. |
 
-Le Worker vérifie lui-même l'en-tête `Cf-Access-Jwt-Assertion` qu'Access ajoute à chaque requête : signature RS256 avec les clés publiques de l'équipe (`https://<équipe>.cloudflareaccess.com/cdn-cgi/access/certs`, gardées une heure, relues si la clé a tourné), émetteur, audience (`ACCESS_AUD`), `exp`/`nbf` (60 s de tolérance). Sans en-tête valide : **401**. Tant que `ACCESS_TEAM_DOMAIN` et `ACCESS_AUD` sont factices, toutes ces routes répondent 401.
+`POST` et `PATCH` sont aussi protégés contre les requêtes intersites (CSRF), avant toute lecture du corps : `Content-Type: application/json` obligatoire (sinon **415** ; un formulaire HTML ne peut pas l'envoyer sans requête préalable CORS, à laquelle le Worker ne répond pas), et **403** si `Sec-Fetch-Site` est présent et différent de `same-origin`, ou si `Origin` est présent et différent de l'origine de la requête. Le pilote envoie `Content-Type: application/json` sur ses `PATCH` ; un client hors navigateur n'envoie ni `Origin` ni `Sec-Fetch-Site`.
+
+Le Worker vérifie lui-même l'en-tête `Cf-Access-Jwt-Assertion` qu'Access ajoute à chaque requête : signature RS256 avec les clés publiques de l'équipe (`https://<équipe>.cloudflareaccess.com/cdn-cgi/access/certs`, gardées une heure, relues si la clé a tourné, au plus une fois par minute), émetteur, audience (`ACCESS_AUD`), `exp`/`nbf` (60 s de tolérance). Sans en-tête valide : **401**. Tant que `ACCESS_TEAM_DOMAIN` et `ACCESS_AUD` sont factices, toutes ces routes répondent 401 ; sans `ACCESS_ALLOWED_EMAIL` (resp. `ACCESS_PILOT_CLIENT_ID`), `POST` (resp. les routes du pilote) répondent 401 `access_not_configured`.
 
 `PILOT_TOKEN` est un secret Wrangler (32 octets aléatoires), comparé en temps constant ; absent côté Worker, toutes les routes du pilote répondent 401.
 
@@ -47,6 +50,8 @@ curl -sS "$VIGIE_URL/api/ordres?status=en_attente" \
   -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" \
   -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" \
   -H "Authorization: Bearer $VIGIE_PILOT_TOKEN"
+
+# Pour un PATCH, ajouter : -X PATCH -H "Content-Type: application/json" -d '{"status":"pris"}'
 ```
 
 ## 3. Routes
@@ -63,17 +68,17 @@ Corps (`OrdreRequest`, `src/data/api.ts`) :
 
 Contrôles, dans l'ordre du § 4.2 :
 
-1. identité Access d'une personne : sinon 401 (403 pour un jeton de service) ;
+1. identité Access d'une personne : sinon 401 (403 pour un jeton de service ou une autre adresse que `ACCESS_ALLOWED_EMAIL`), puis garde CSRF (415, 403) ;
 2. corps lisible (400), `type` dans la liste fermée (422 `type_inconnu`), décision connue du Worker pour ce projet (relue comme `GET /api/decisions`, 404 `decision_inconnue`), `optionId` parmi ses options (422 `option_inconnue`), texte présent si `freeText: obligatoire` (422 `texte_manquant`), absent si `non` (422 `texte_interdit`) ;
 3. texte de 2000 caractères au plus (422 `texte_trop_long`), filtre `looksLikeSecret` (422 `secret`, avec le message de l'écran) ;
 4. une seule réponse active : remplace l'ordre `en_attente`, 409 `deja_transmise` après `pris`, 409 `deja_repondue` après `fait` (sauf `kind: action`, où « Pas encore » ne clôt pas la décision) ;
 5. écriture de l'ordre et du journal dans une seule transaction D1.
 
-`id`, `by`, `createdAt`, `expiresAt`, `target`, `question` et `optionLabel` sont fixés par le Worker ; ce que la requête envoie d'autre est ignoré. Réponse **201** : `{ "ordre": Ordre }`.
+`id`, `by`, `createdAt`, `expiresAt`, `target`, `question` et `optionLabel` sont fixés par le Worker ; ce que la requête envoie d'autre est ignoré. `by` vaut toujours l'étiquette `gabin` : seule `ACCESS_ALLOWED_EMAIL` peut répondre, et l'adresse n'est gardée que dans le journal (`who`), pas dans l'ordre que lit le pilote. Réponse **201** : `{ "ordre": Ordre }`.
 
 ### `GET /api/ordres?status=<statut>` (pilote)
 
-`status` vaut `en_attente` par défaut ; aussi `pris`, `fait`, `refuse`, `expire`. Pour `en_attente`, seuls les ordres **non expirés** sont rendus, du plus ancien au plus récent (100 au plus) ; pour les autres, du plus récent au plus ancien. Réponse : `{ "generatedAt": "…", "ordres": Ordre[] }`.
+`status` vaut `en_attente` par défaut ; aussi `pris`, `fait`, `refuse`, `expire`. Pour `en_attente`, seuls les ordres **non expirés** sont rendus, du plus ancien au plus récent (100 au plus) ; pour les autres, du plus récent au plus ancien. Les statuts suivent ce que voit l'app : un `en_attente` expiré est listé dans `expire`, un `pris` abandonné dans `refuse`. Réponse : `{ "generatedAt": "…", "ordres": Ordre[] }`.
 
 ```json
 {
@@ -81,7 +86,7 @@ Contrôles, dans l'ordre du § 4.2 :
   "type": "repondre",
   "createdAt": "2026-11-26T13:05:00.000Z",
   "expiresAt": "2026-11-26T16:05:00.000Z",
-  "by": "toi@example.org",
+  "by": "gabin",
   "projectId": "ffd-connect",
   "decisionId": "1039-critere-reprise",
   "question": "Quel critère pour reprendre les mises en production sur staging ?",
@@ -118,8 +123,10 @@ Contrôles, dans l'ordre du § 4.2 :
 
 1. `GET /api/ordres?status=en_attente`.
 2. Pour chaque ordre, dans l'ordre : `PATCH {status: "pris"}`. Sur 409, passer au suivant (expiré entre-temps ou remplacé par une nouvelle réponse).
-3. Transmettre selon `target` (§ 4.4), puis `PATCH {status: "fait", result}` ou `{status: "refuse", reason}`. Une réponse n'est jamais perdue en silence : en cas de doute, `refuse` avec la raison, la carte garde le choix pour que tu répondes de nouveau.
+3. Transmettre selon `target` (§ 4.4), puis `PATCH {status: "fait", result}` ou `{status: "refuse", reason}`, dans le même passage : au-delà de 2 h, l'ordre est rendu abandonné. Une réponse n'est jamais perdue en silence : en cas de doute, `refuse` avec la raison, la carte garde le choix pour que tu répondes de nouveau.
 4. Ignorer tout type inconnu (ne pas le prendre).
+
+Les réponses destinées à une session n'attendent pas ce passage si le relais tourne sur penny : il les transmet dans la minute, avec la même API. Voir [`relais-ordres.md`](./relais-ordres.md).
 
 ## 5. Expiration (D10)
 

@@ -24,14 +24,22 @@ interface Jwk extends JsonWebKey {
 }
 
 const CERTS_TTL = 3_600_000;
+/**
+ * Délai minimal entre deux relectures forcées par un `kid` inconnu : sans lui, un jeton forgé
+ * avec un `kid` au hasard ferait relire les certificats à chaque requête.
+ */
+export const CERTS_FORCE_MIN_MS = 60_000;
 /** Tolérance d'horloge sur `exp`, `nbf` et `iat`. */
 const LEEWAY_S = 60;
 
 let cache: { url: string; at: number; keys: Jwk[] } | null = null;
+/** Dernière relecture forcée tentée (réussie ou non), par adresse de certificats. */
+let lastForced: { url: string; at: number } | null = null;
 
 /** Pour les tests : oublie les clés gardées en mémoire. */
 export const resetAccessCache = () => {
   cache = null;
+  lastForced = null;
 };
 
 /** `monequipe.cloudflareaccess.com` ou `https://monequipe.cloudflareaccess.com/` → `https://monequipe.cloudflareaccess.com`. */
@@ -56,7 +64,15 @@ const b64urlJson = (s: string): Record<string, unknown> => {
 
 async function certs(issuer: string, fetchFn: FetchFn, now: number, force: boolean): Promise<Jwk[]> {
   const url = `${issuer}/cdn-cgi/access/certs`;
-  if (!force && cache && cache.url === url && now - cache.at < CERTS_TTL) return cache.keys;
+  const fresh = cache && cache.url === url;
+  if (!force && fresh && now - cache!.at < CERTS_TTL) return cache!.keys;
+  if (force) {
+    // Relue il y a moins d'une minute (ou relecture forcée déjà tentée) : les clés en mémoire font foi.
+    const recent = (fresh && now - cache!.at < CERTS_FORCE_MIN_MS) || (lastForced?.url === url && now - lastForced.at < CERTS_FORCE_MIN_MS);
+    if (recent && fresh) return cache!.keys;
+    if (recent) throw new Error('certs throttled');
+    lastForced = { url, at: now };
+  }
   const response = await fetchFn(url);
   if (!response.ok) throw new Error(`certs ${response.status}`);
   const body = (await response.json()) as { keys?: Jwk[] };

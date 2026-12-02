@@ -36,6 +36,7 @@ import {
   readDomain,
   readKvId,
   readVar,
+  removeVar,
   replacePilotToken,
   sameState,
   secretAction,
@@ -44,6 +45,7 @@ import {
   setKvId,
   setVar,
   toPkcs8,
+  VARS_NOW_SECRETS,
 } from './lib.mjs';
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -227,6 +229,7 @@ describe('wrangler.toml', () => {
     expect(readD1Id(repoToml)).toBe(PLACEHOLDER_D1_ID);
     expect(readVar(repoToml, 'ACCESS_TEAM_DOMAIN')).toBe('a-remplacer.cloudflareaccess.com');
     expect(readVar(repoToml, 'ACCESS_AUD')).toBe('a-remplacer');
+    expect(readVar(repoToml, 'ACCESS_PILOT_CLIENT_ID')).toBe('a-remplacer.access');
     const id = '12345678-90ab-cdef-1234-567890abcdef';
     const next = setVar(setVar(setD1Id(toml, id), 'ACCESS_TEAM_DOMAIN', 'equipe.cloudflareaccess.com'), 'ACCESS_AUD', 'abc123def');
     expect(readD1Id(next)).toBe(id);
@@ -238,6 +241,28 @@ describe('wrangler.toml', () => {
     expect(() => setD1Id(toml, 'pas-un-uuid')).toThrow(/invalide/);
     expect(() => setVar(toml, 'ACCESS_AUD', 'a"b')).toThrow(/inattendue/);
     expect(() => setVar(toml, 'INCONNUE', 'x')).toThrow(/introuvable/);
+  });
+
+  it('ACCESS_ALLOWED_EMAIL est un secret (#52) : absente du dépôt, et une ancienne ligne est retirée sans toucher au reste', () => {
+    expect(VARS_NOW_SECRETS).toEqual(['ACCESS_ALLOWED_EMAIL']);
+    // Aucune adresse dans [vars] du dépôt public.
+    expect(readVar(repoToml, 'ACCESS_ALLOWED_EMAIL')).toBeNull();
+    expect(repoToml).not.toMatch(/^\s*ACCESS_ALLOWED_EMAIL\s*=/m);
+    expect(() => setVar(toml, 'ACCESS_ALLOWED_EMAIL', 'toi@mondomaine.fr')).toThrow(/introuvable/);
+    // Installation faite avec #48 : la ligne est encore là.
+    const old = toml.replace('ACCESS_AUD = "a-remplacer"', 'ACCESS_AUD = "a-remplacer"\nACCESS_ALLOWED_EMAIL = "toi+vigie@mondomaine.fr"\nACCESS_ALLOWED_EMAIL_AUTRE = "garde"');
+    expect(readVar(old, 'ACCESS_ALLOWED_EMAIL')).toBe('toi+vigie@mondomaine.fr');
+    const cleaned = removeVar(old, 'ACCESS_ALLOWED_EMAIL');
+    expect(readVar(cleaned, 'ACCESS_ALLOWED_EMAIL')).toBeNull();
+    expect(cleaned).not.toContain('toi+vigie@mondomaine.fr');
+    expect(readVar(cleaned, 'ACCESS_ALLOWED_EMAIL_AUTRE')).toBe('garde');
+    expect(cleaned.split('\n')).toHaveLength(old.split('\n').length - 1);
+    // Idempotent : rien à retirer, texte inchangé.
+    expect(removeVar(cleaned, 'ACCESS_ALLOWED_EMAIL')).toBe(cleaned);
+    expect(removeVar(toml, 'ACCESS_ALLOWED_EMAIL')).toBe(toml);
+    // Seulement dans [vars] : une clé du même nom ailleurs n'est pas touchée.
+    const ailleurs = `${toml}\n[env.test]\nACCESS_ALLOWED_EMAIL = "x@y.z"\n`;
+    expect(removeVar(ailleurs, 'ACCESS_ALLOWED_EMAIL')).toBe(ailleurs);
   });
 
   it('refuse un id invalide ou une section absente', () => {
@@ -323,7 +348,7 @@ describe('Cloudflare Access', () => {
 
   it('protège tout le nom d\'hôte avec une seule adresse autorisée', () => {
     const body = accessAppBody(input);
-    expect(body).toMatchObject({ type: 'self_hosted', domain: 'vigie.mondomaine.fr', name: 'Vigie' });
+    expect(body).toMatchObject({ type: 'self_hosted', domain: 'vigie.mondomaine.fr', name: 'Vigie', same_site_cookie_attribute: 'lax' });
     expect(body.policies).toEqual([
       { name: 'Vigie : une seule adresse', decision: 'allow', include: [{ email: { email: 'toi@mondomaine.fr' } }], precedence: 1 },
     ]);
@@ -339,6 +364,9 @@ describe('Cloudflare Access', () => {
     const ouverte = { ...found, policies: [{ decision: 'allow', include: [{ everyone: {} }] }] };
     expect(accessAppUpToDate(ouverte, input)).toBe(false);
     expect(findAccessApp(apps, 'vigie.ailleurs.fr')).toBeNull();
+    // Cookie sans SameSite : pas à jour, la relance le règle.
+    expect(accessAppUpToDate({ ...found, same_site_cookie_attribute: 'none' }, input)).toBe(false);
+    expect(accessAppUpToDate({ ...found, same_site_cookie_attribute: undefined }, input)).toBe(false);
   });
 
   it('ajoute le jeton de service du pilote sans ouvrir l\'application à d\'autres', () => {
