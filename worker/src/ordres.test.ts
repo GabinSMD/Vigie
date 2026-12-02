@@ -3,7 +3,7 @@ import type { DecisionsResponse, Ordre, OrdreResponse, OrdresResponse } from '..
 import { SECRET_WARNING, orderExpiresAt } from '../../src/data/ordre';
 import { CERTS_FORCE_MIN_MS, resetAccessCache, teamIssuer, verifyAccess } from './access';
 import { handle, type Deps, type Env } from './index';
-import { newOrdreId } from './ordres';
+import { ABANDONED_REASON, TAKEN_TTL_MS, newOrdreId } from './ordres';
 import { AUD, CERTS_URL, TEAM, claims, makeTeam, type TestTeam } from './test/access';
 import { fakeD1 } from './test/d1';
 
@@ -530,6 +530,75 @@ describe('ordres côté pilote', () => {
   it('405 pour une autre méthode', async () => {
     const ctx = setup();
     expect((await handle(new Request(url('/api/ordres'), { method: 'DELETE' }), ctx.env, ctx.deps)).status).toBe(405);
+  });
+});
+
+describe('ordre pris puis abandonné par le pilote', () => {
+  /** Dépose un ordre et le fait prendre par le pilote ; renvoie l'ordre et l'heure de la prise. */
+  async function taken(ctx: Ctx) {
+    const ordre = await created(await asUser(ctx, answer('1039-critere-reprise', 'trois-verts', 'Le texte')));
+    const at = new Date(NOW.getTime() + 60_000);
+    ctx.setNow(at);
+    expect((await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'pris' })).status).toBe(200);
+    return { ordre, at };
+  }
+  const decisionAnswer = async (ctx: Ctx) =>
+    ((await (await handle(new Request(url('/api/decisions')), ctx.env, ctx.deps)).json()) as DecisionsResponse).decisions.find((d) => d.id === '1039-critere-reprise')!
+      .answer;
+
+  it('avant 2 h : toujours « pris » et 409 « Déjà transmise »', async () => {
+    const ctx = setup();
+    const { ordre, at } = await taken(ctx);
+    ctx.setNow(new Date(at.getTime() + TAKEN_TTL_MS - 60_000));
+    expect(await decisionAnswer(ctx)).toMatchObject({ status: 'pris' });
+    for (const status of ['pris', 'fait', 'refuse']) expect((await asPilot(ctx, 'GET', `/api/ordres?status=${status}`)).status).toBe(200);
+    const pris = ((await (await asPilot(ctx, 'GET', '/api/ordres?status=pris')).json()) as OrdresResponse).ordres;
+    expect(pris.map((o) => o.id)).toEqual([ordre.id]);
+    const response = await asUser(ctx, answer('1039-critere-reprise', 'taux'));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: 'deja_transmise' });
+  });
+
+  it('après 2 h : rendu « refuse » avec la raison, sans écriture', async () => {
+    const ctx = setup();
+    const { at } = await taken(ctx);
+    ctx.setNow(new Date(at.getTime() + TAKEN_TTL_MS));
+    expect(await decisionAnswer(ctx)).toMatchObject({ status: 'refuse', reason: ABANDONED_REASON });
+    const list = async (status: string) => ((await (await asPilot(ctx, 'GET', `/api/ordres?status=${status}`)).json()) as OrdresResponse).ordres;
+    // Plus dans les ordres pris : dans les refusés, avec la raison.
+    expect(await list('pris')).toEqual([]);
+    expect((await list('refuse')).map((o) => [o.status, o.reason])).toEqual([['refuse', ABANDONED_REASON]]);
+    expect(ctx.sqlite.prepare('SELECT status FROM ordres').all()).toEqual([{ status: 'pris' }]);
+  });
+
+  it('après 2 h : une nouvelle réponse part, l\'ancien ordre passe à `refuse` et le journal le dit', async () => {
+    const ctx = setup();
+    const { ordre, at } = await taken(ctx);
+    const later = new Date(at.getTime() + TAKEN_TTL_MS + 60_000);
+    ctx.setNow(later);
+    const again = await created(await asUser(ctx, answer('1039-critere-reprise', 'taux')));
+    expect(ctx.sqlite.prepare('SELECT id, status, reason, done_at FROM ordres ORDER BY created_at').all()).toEqual([
+      { id: ordre.id, status: 'refuse', reason: ABANDONED_REASON, done_at: later.toISOString() },
+      { id: again.id, status: 'en_attente', reason: null, done_at: null },
+    ]);
+    expect(ctx.journal().map((j) => [j.who, j.action, j.ordre_id])).toEqual([
+      ['gabin@example.org', 'creer', ordre.id],
+      ['pilote', 'prendre', ordre.id],
+      ['vigie', 'refuse', ordre.id],
+      ['gabin@example.org', 'creer', again.id],
+    ]);
+    // Le pilote qui finit en retard l'ancien ordre est refusé : la nouvelle réponse fait foi.
+    expect((await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'fait', result: 'Transmis à la session' })).status).toBe(409);
+  });
+
+  it('après 2 h sans nouvelle réponse, le pilote peut encore la terminer', async () => {
+    const ctx = setup();
+    const { ordre, at } = await taken(ctx);
+    ctx.setNow(new Date(at.getTime() + TAKEN_TTL_MS + 60_000));
+    const done = await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'fait', result: 'Transmis à la session' });
+    expect(done.status).toBe(200);
+    expect(((await done.json()) as OrdreResponse).ordre).toMatchObject({ status: 'fait', result: 'Transmis à la session' });
+    expect(await decisionAnswer(ctx)).toMatchObject({ status: 'fait' });
   });
 });
 
