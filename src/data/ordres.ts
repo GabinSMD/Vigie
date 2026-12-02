@@ -75,6 +75,9 @@ export async function postOrdre(apiUrl: string, req: OrdreRequest, fetchFn: Fetc
   return { kind: 'error', message: NETWORK_ERROR };
 }
 
+/** 409 reçus pendant « Modifier » : le pilote a déjà pris (ou transmis) la réponse précédente. */
+const SETTLED_BY_PILOT: Partial<Record<string, DecisionAnswer['status']>> = { deja_transmise: 'pris', deja_repondue: 'fait' };
+
 const request = (item: DecisionItem, optionId: string, text?: string): OrdreRequest => ({
   type: 'repondre',
   projectId: item.decision.projectId,
@@ -103,15 +106,17 @@ export function useAnswerSender() {
 
   /**
    * `previous` : la réponse déjà partie que tu modifies (« Modifier »). Un refus ne la remplace pas :
-   * 409 « Déjà transmise » → elle est affichée comme prise par le pilote ; autre refus → erreur de formulaire,
-   * l'ancienne réponse reste active côté Worker.
+   * 409 « Déjà transmise » → elle est affichée comme prise par le pilote ; 409 « Déjà répondue » → elle est
+   * affichée comme transmise (« Répondu ») ; autre refus (404, 422) → erreur de formulaire, l'ancienne réponse
+   * reste active côté Worker.
    */
   const now = useCallback(
     async (item: DecisionItem, optionId: string, text?: string, okMessage = 'Réponse envoyée.', previous?: DecisionAnswer): Promise<SendResult> => {
       const result = apiUrl ? await postOrdre(apiUrl, request(item, optionId, text)) : ({ kind: 'error', message: NETWORK_ERROR } as const);
       if (result.kind === 'refused' && previous) {
-        if (result.code !== 'deja_transmise') return { kind: 'error', message: result.message };
-        dispatch({ type: 'ordre', itemId: item.id, answer: { ...previous, status: 'pris' }, message: `Pas modifiée : ${result.message}` });
+        const status = result.code && Object.hasOwn(SETTLED_BY_PILOT, result.code) ? SETTLED_BY_PILOT[result.code] : undefined;
+        if (!status) return { kind: 'error', message: result.message };
+        dispatch({ type: 'ordre', itemId: item.id, answer: { ...previous, status }, message: `Pas modifiée : ${result.message}` });
         return result;
       }
       if (result.kind !== 'error') settle(item, result, okMessage);
