@@ -574,7 +574,11 @@ async function stepAccess(state) {
  * posé à l'étape secrets). Peut se lancer seule sur un Vigie déjà en place :
  * `npm run mise-en-route -- --from ordres`.
  */
+/** Vrai dès que l'étape ordres a tourné dans ce lancement : elle retire de [vars] les variables devenues secrets. */
+let ordresRan = false;
+
 async function stepOrdres(state) {
+  ordresRan = true;
   await cloudflareLogin(state);
   const env = state.accountId ? { CLOUDFLARE_ACCOUNT_ID: state.accountId } : {};
   const toml = await readFile(TOML, 'utf8');
@@ -678,7 +682,11 @@ async function stepSecrets(state) {
   // Une variable du même nom encore dans [vars] (mise en route antérieure à #52) ferait échouer le secret et le déploiement.
   const toml = await readFile(TOML, 'utf8');
   const leftover = VARS_NOW_SECRETS.filter((key) => readVar(toml, key) !== null);
-  if (leftover.length) throw new Stop(`${leftover.join(', ')} encore dans [vars] de worker/wrangler.toml : reprends avec --from ordres, qui la retire.`);
+  if (leftover.length) {
+    // En simulation, l'étape ordres n'écrit rien : si elle a tourné, la vraie mise en route aura retiré la ligne ici.
+    if (DRY && ordresRan) say(`  ${dim('[simulation]')} ${leftover.join(', ')} encore dans [vars] : retirée par l'étape ordres avant cette étape`);
+    else throw new Stop(`${leftover.join(', ')} encore dans [vars] de worker/wrangler.toml : reprends avec --from ordres, qui la retire.`);
+  }
   let present = [];
   if (!DRY) {
     const list = await wrangler(['secret', 'list', '--format', 'json'], { capture: true, env, allowFail: true });
