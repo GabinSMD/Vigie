@@ -363,7 +363,7 @@ describe('POST /api/ordres : écriture', () => {
       type: 'repondre',
       createdAt: '2026-11-26T13:05:00.000Z',
       expiresAt: '2026-11-26T16:05:00.000Z',
-      by: 'gabin@example.org',
+      by: 'gabin',
       projectId: 'vigie',
       decisionId: '1039-critere-reprise',
       question: 'Quel critère pour reprendre les mises en production sur staging ?',
@@ -377,8 +377,10 @@ describe('POST /api/ordres : écriture', () => {
     expect(ctx.journal()).toEqual([
       expect.objectContaining({ who: 'gabin@example.org', action: 'creer', ordre_id: ordre.id, decision_id: '1039-critere-reprise', option_id: 'trois-verts', result: 'en_attente' }),
     ]);
-    // Le journal ne recopie jamais le texte.
+    // Le journal ne recopie jamais le texte ; l'adresse n'y est que dans `who`, jamais dans l'ordre.
     expect(JSON.stringify(ctx.journal())).not.toContain('repasse');
+    expect(JSON.stringify(ordre)).not.toContain('@');
+    expect(ctx.sqlite.prepare('SELECT by FROM ordres').all()).toEqual([{ by: 'gabin' }]);
   });
 
   it('accepte un oui/non sans texte, et la réponse à un livrable', async () => {
@@ -461,6 +463,8 @@ describe('ordres côté pilote', () => {
     expect(ok.status).toBe(200);
     const body = (await ok.json()) as OrdresResponse;
     expect(body.ordres.map((o) => [o.decisionId, o.status, o.text])).toEqual([['1039-critere-reprise', 'en_attente', undefined]]);
+    // L'adresse de Gabin ne circule pas jusqu'au pilote.
+    expect(JSON.stringify(body)).not.toContain('gabin@example.org');
     expect(ctx.logs.join('\n')).not.toContain(PILOT_TOKEN);
   });
 
