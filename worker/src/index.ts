@@ -1,6 +1,7 @@
 import type { DecisionsResponse, OrdreResponse, OrdresResponse, OrdreStatus, ProjetsResponse, SessionsResponse } from '../../src/data/api';
 import type { SessionSnapshot } from '../../src/data/snapshot';
 import config from '../../config/projets.json';
+import { redactPersonalDataDeep } from '../../src/data/personalData';
 import { sameSecret, verifyAccess, type AccessEnv, type AccessIdentity } from './access';
 import { readDecisions, type Log } from './decisions';
 import { GithubClient, type FetchFn, type GithubEnv } from './github';
@@ -218,8 +219,11 @@ export async function handle(request: Request, env: Env, deps: Deps = defaults()
   }
 
   if (pathname === '/api/sessions') {
-    const snapshot = await readSnapshot(env);
-    if (snapshot === 'invalid') return json({ error: 'snapshot_invalid' }, 502);
+    const read = await readSnapshot(env);
+    if (read === 'invalid') return json({ error: 'snapshot_invalid' }, 502);
+    // Seconde ligne après le pilote : pas d'adresse e-mail ni de numéro de téléphone (docs/instantane-sessions.md).
+    const { value: snapshot, count } = redactPersonalDataDeep(read);
+    if (count > 0) (deps.log ?? (() => {}))(`sessions: données personnelles retirées de ${count} champs de l'instantané`);
     const body: SessionsResponse = { snapshotAt: snapshot?.generatedAt ?? null, snapshot };
     return json(body);
   }

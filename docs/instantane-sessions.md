@@ -117,6 +117,24 @@ Exemple d'une question complète :
 
 Aucun secret ni lien `claude.ai/code/session_…` : un bloc qui en contient (ou qui y ressemble : préfixes `ghp_`, `sk-`, `AKIA`…, longue chaîne de lettres et de chiffres, `password=`, identifiants dans une adresse ; liste complète dans la spécification § 7) est refusé en entier et n'est jamais recopié. L'app actuelle n'affiche encore que `title`, `detail` et `prRef` ; les autres champs seront lus par le lot 3 (écran).
 
+## Données personnelles : ce que le Worker retire
+
+Pas d'adresse e-mail ni de numéro de téléphone dans l'instantané (décision de Gabin du 27/11/2026, revue de sécurité de homelab-config#119, point 5). Le pilote les remplace par « [retiré] » avant d'écrire ; le Worker applique le même filtre **en seconde ligne**, avec `redactPersonalData` (`src/data/personalData.ts`) :
+
+- `GET /api/sessions` : toutes les chaînes de l'instantané (`title`, `line`, `summary`, `events[].title`, `questions[]`…), jamais les clés ;
+- `GET /api/decisions` : toutes les chaînes des décisions, qu'elles viennent de l'instantané ou des blocs `decision` des issues et des PR (qui, eux, ne passent jamais par le pilote).
+
+Ce qui est retiré, après normalisation Unicode NFKC :
+
+- adresses e-mail (`prenom.nom+x@domaine.fr`), sauf l'adresse SSH d'un dépôt (`git@github.com:…`) ; `react@18.3.1` et `user@localhost` ne sont pas des adresses ;
+- numéros français à dix chiffres (`06 12 34 56 78`, `06.12.34.56.78`, `06-12-34-56-78`, `0612345678`), avec le même séparateur partout ;
+- `0033` suivi d'un numéro français, avec `(0)` facultatif ;
+- numéros internationaux en `+` (dont `+33`) : 8 à 15 chiffres, séparés par des espaces, points, tirets ou parenthèses.
+
+Ce qui passe (tests dédiés) : dates (`02-12-2026`, `02/12/2026`, ISO 8601), numéros d'issue et de PR (`#66`), identifiants de session et d'ordre, SHA de commit, numéros de lancement, montants et pourcentages (`+12 345 678 €`, `+15 %`), numéros de version.
+
+Le Worker **remplace** au lieu de refuser : une session ou une décision reste lisible, seule la donnée est masquée. Le journal du Worker compte les champs modifiés, sans jamais recopier la valeur. C'est un garde-fou, pas une garantie : une adresse écrite en toutes lettres passe.
+
 ## Réponse de `GET /api/sessions`
 
 ```json
