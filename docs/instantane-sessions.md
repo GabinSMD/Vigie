@@ -124,14 +124,14 @@ Pas d'adresse e-mail ni de numéro de téléphone dans l'instantané (décision 
 - `GET /api/sessions` : toutes les chaînes de l'instantané (`title`, `line`, `summary`, `events[].title`, `questions[]`…), jamais les clés ;
 - `GET /api/decisions` : toutes les chaînes des décisions, qu'elles viennent de l'instantané ou des blocs `decision` des issues et des PR (qui, eux, ne passent jamais par le pilote).
 
-Ce qui est retiré, après normalisation Unicode NFKC :
+Ce qui est retiré. La recherche se fait sur un texte préparé caractère par caractère : normalisation Unicode NFKC, tirets Unicode (`‐`, `–`, `−`…) ramenés à `-`, toute espace ramenée à une espace simple, caractères invisibles (espace de largeur nulle, trait d'union conditionnel) retirés. Seules les plages trouvées sont remplacées : le reste du texte garde sa forme d'origine.
 
-- adresses e-mail (`prenom.nom+x@domaine.fr`), sauf l'adresse SSH d'un dépôt (`git@github.com:…`) ; `react@18.3.1` et `user@localhost` ne sont pas des adresses ;
-- numéros français à dix chiffres (`06 12 34 56 78`, `06.12.34.56.78`, `06-12-34-56-78`, `0612345678`), avec le même séparateur partout ;
-- `0033` suivi d'un numéro français, avec `(0)` facultatif ;
-- numéros internationaux en `+` (dont `+33`) : 8 à 15 chiffres, séparés par des espaces, points, tirets ou parenthèses.
+- adresses e-mail, accents et noms de domaine internationalisés compris (`hélène.dupont@example.fr`, `jose@café.fr`). L'adresse SSH d'un dépôt (`git@github.com:owner/repo`) passe ; `react@18.3.1` et `user@localhost` ne sont pas des adresses ;
+- numéros français à dix chiffres : séparés par une ou deux espaces, ou par le même signe partout (`.`, `,`, `/`, `-` ou rien) : `06 12 34 56 78`, `06.12.34.56.78`, `06/12/34/56/78`, `0612345678`. Une lettre peut précéder (`Tel0612345678`, `Marie-06 12…`) ;
+- `0033` ou `00 33` suivi d'un numéro français, avec `(0)` facultatif ;
+- numéros internationaux en `+` (dont `+33`, `+(33)`, `+ 33`) : 9 à 15 chiffres, séparés par des espaces, points, tirets, barres ou parenthèses.
 
-Ce qui passe (tests dédiés) : dates (`02-12-2026`, `02/12/2026`, ISO 8601), numéros d'issue et de PR (`#66`), identifiants de session et d'ordre, SHA de commit, numéros de lancement, montants et pourcentages (`+12 345 678 €`, `+15 %`), numéros de version.
+Ce qui passe (tests dédiés) : dates (`02-12-2026`, `02/12/2026`, ISO 8601), numéros d'issue et de PR (`#66`), identifiants de session et d'ordre, SHA de commit, numéros de lancement, versions (`v1.0612345678`), adresses IP, montants et pourcentages (`+12 345 678 €`, `+33 6 12 34 56 78€`, `+15 %`) et grands nombres en groupes de milliers (`+15 000 000 tokens`). Écart assumé : un numéro écrit en groupes de trois (`+33 612 345 678`) passe.
 
 Le Worker **remplace** au lieu de refuser : une session ou une décision reste lisible, seule la donnée est masquée. Le journal du Worker compte les champs modifiés, sans jamais recopier la valeur. C'est un garde-fou, pas une garantie : une adresse écrite en toutes lettres passe.
 
