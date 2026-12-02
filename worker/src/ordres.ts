@@ -83,9 +83,27 @@ const COLUMNS =
 const opt = <K extends string, V>(key: K, value: V | null | undefined): Partial<Record<K, V>> =>
   value === null || value === undefined ? {} : ({ [key]: value } as Record<K, V>);
 
-/** Un ordre `en_attente` dont l'heure est passée est rendu `expire`, sans attendre qu'on l'écrive. */
-const effectiveStatus = (row: Pick<OrdreRow, 'status' | 'expires_at'>, nowIso: string): OrdreStatus =>
-  row.status === 'en_attente' && row.expires_at <= nowIso ? 'expire' : row.status;
+/**
+ * Un ordre `pris` sans `fait` ni `refuse` au bout de ce délai est abandonné : le pilote s'est arrêté
+ * en route. Un passage du pilote dure quelques minutes ; deux heures laissent passer un passage raté.
+ */
+export const TAKEN_TTL_MS = 2 * 3_600_000;
+
+export const ABANDONED_REASON =
+  "Le pilote l'a prise sans la terminer : elle a peut-être été transmise, vérifie avant de répondre à nouveau.";
+
+/** Limite de `taken_at` en deçà de laquelle un ordre `pris` est abandonné. */
+const takenCutoff = (nowIso: string) => new Date(Date.parse(nowIso) - TAKEN_TTL_MS).toISOString();
+
+const isAbandoned = (row: Pick<OrdreRow, 'status' | 'taken_at'>, nowIso: string) =>
+  row.status === 'pris' && row.taken_at !== null && row.taken_at <= takenCutoff(nowIso);
+
+/**
+ * Statut rendu, sans attendre qu'on l'écrive : un ordre `en_attente` dont l'heure est passée est `expire` ;
+ * un ordre `pris` abandonné (voir `TAKEN_TTL_MS`) est `refuse`.
+ */
+const effectiveStatus = (row: Pick<OrdreRow, 'status' | 'expires_at' | 'taken_at'>, nowIso: string): OrdreStatus =>
+  row.status === 'en_attente' && row.expires_at <= nowIso ? 'expire' : isAbandoned(row, nowIso) ? 'refuse' : row.status;
 
 function toOrdre(row: OrdreRow, nowIso: string): Ordre {
   return {
@@ -105,7 +123,7 @@ function toOrdre(row: OrdreRow, nowIso: string): Ordre {
     ...opt('takenAt', row.taken_at),
     ...opt('doneAt', row.done_at),
     ...opt('result', row.result),
-    ...opt('reason', row.reason),
+    ...opt('reason', row.reason ?? (isAbandoned(row, nowIso) ? ABANDONED_REASON : null)),
   };
 }
 
@@ -122,7 +140,7 @@ function toAnswer(row: OrdreRow, nowIso: string): DecisionAnswer {
     expiresAt: row.expires_at,
     ...opt('doneAt', row.done_at),
     ...opt('result', row.result),
-    ...opt('reason', row.reason ?? (status === 'expire' ? EXPIRED_REASON : null)),
+    ...opt('reason', row.reason ?? (status === 'expire' ? EXPIRED_REASON : isAbandoned(row, nowIso) ? ABANDONED_REASON : null)),
   };
 }
 
@@ -202,26 +220,32 @@ export function checkAnswer(decision: Decision, req: OrdreRequest): string | und
 
 /**
  * Contrôles 4 et 5 du § 4.2. Un ordre `en_attente` de la même décision est remplacé (« Modifier ») ;
- * après `pris` : 409 « Déjà transmise » ; après `fait` : 409 « Déjà répondue », sauf pour une `action`
+ * après `pris` : 409 « Déjà transmise », sauf si le pilote l'a abandonné (`TAKEN_TTL_MS`) : il passe alors
+ * à `refuse` et la nouvelle réponse part ; après `fait` : 409 « Déjà répondue », sauf pour une `action`
  * (« Pas encore » ne clôt pas la décision, § 5.4). Tout est écrit dans un seul lot (transaction D1).
  */
 export async function createOrdre(db: D1Database, decision: Decision, req: OrdreRequest, text: string | undefined, by: string, now: Date): Promise<Ordre> {
   const nowIso = now.toISOString();
   const key = [decision.projectId, decision.id] as const;
 
-  const blocking: OrdreStatus[] = decision.kind === 'action' ? ['pris'] : ['pris', 'fait'];
-  /* Réponse prise ou transmise qui bloque le nouvel envoi : renvoyée avec le 409 pour que la carte l'affiche (§ 3.3). */
+  const cutoff = takenCutoff(nowIso);
+  // Après `fait`, la décision est close, sauf pour une `action`.
+  const doneBlocks = decision.kind === 'action' ? 0 : 1;
+  /* Réponse prise (non abandonnée) ou transmise qui bloque le nouvel envoi : renvoyée avec le 409 pour que la carte l'affiche (§ 3.3). */
   const holderOf = () =>
     db
-      .prepare(`SELECT ${COLUMNS} FROM ordres WHERE project_id = ?1 AND decision_id = ?2 AND status IN ('pris', 'fait') ORDER BY created_at DESC, rowid DESC LIMIT 1`)
-      .bind(...key)
+      .prepare(
+        `SELECT ${COLUMNS} FROM ordres WHERE project_id = ?1 AND decision_id = ?2
+         AND ((status = 'pris' AND taken_at > ?3) OR (?4 = 1 AND status = 'fait')) ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .bind(...key, cutoff, doneBlocks)
       .first<OrdreRow>();
   const conflict = (row: OrdreRow | null): never =>
     row?.status === 'fait'
       ? fail(409, 'deja_repondue', MESSAGES.deja_repondue, { answer: toAnswer(row, nowIso) })
       : fail(409, 'deja_transmise', MESSAGES.deja_transmise, row ? { answer: toAnswer(row, nowIso) } : {});
   const holder = await holderOf();
-  if (holder && blocking.includes(holder.status)) conflict(holder);
+  if (holder) conflict(holder);
   const replaced = await db
     .prepare(`SELECT id FROM ordres WHERE project_id = ?1 AND decision_id = ?2 AND status = 'en_attente' AND expires_at > ?3`)
     .bind(...key, nowIso)
@@ -243,8 +267,18 @@ export async function createOrdre(db: D1Database, decision: Decision, req: Ordre
     ...(text ? { text } : {}),
     status: 'en_attente',
   };
-  const blockingSql = blocking.map((s) => `'${s}'`).join(', ');
   const results = await db.batch([
+    // Ordre pris puis abandonné par le pilote : noté au journal, puis refusé, pour libérer la décision.
+    db
+      .prepare(
+        `INSERT INTO journal (at, who, action, ordre_id, project_id, decision_id, option_id, result)
+         SELECT ?3, 'vigie', 'refuse', id, project_id, decision_id, option_id, ?5 FROM ordres
+         WHERE project_id = ?1 AND decision_id = ?2 AND status = 'pris' AND taken_at <= ?4`,
+      )
+      .bind(...key, nowIso, cutoff, ABANDONED_REASON),
+    db
+      .prepare(`UPDATE ordres SET status = 'refuse', done_at = ?3, reason = ?5 WHERE project_id = ?1 AND decision_id = ?2 AND status = 'pris' AND taken_at <= ?4`)
+      .bind(...key, nowIso, cutoff, ABANDONED_REASON),
     db
       .prepare(`UPDATE ordres SET status = 'expire', reason = ?3 WHERE project_id = ?1 AND decision_id = ?2 AND status = 'en_attente' AND expires_at <= ?4`)
       .bind(...key, EXPIRED_REASON, nowIso),
@@ -254,7 +288,8 @@ export async function createOrdre(db: D1Database, decision: Decision, req: Ordre
     db
       .prepare(
         `INSERT INTO ordres (${COLUMNS}) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'en_attente', NULL, NULL, NULL, NULL
-         WHERE NOT EXISTS (SELECT 1 FROM ordres WHERE project_id = ?6 AND decision_id = ?7 AND status IN (${blockingSql}))`,
+         WHERE NOT EXISTS (SELECT 1 FROM ordres WHERE project_id = ?6 AND decision_id = ?7
+           AND ((status = 'pris' AND taken_at > ?13) OR (?14 = 1 AND status = 'fait')))`,
       )
       .bind(
         ordre.id,
@@ -269,6 +304,8 @@ export async function createOrdre(db: D1Database, decision: Decision, req: Ordre
         ordre.optionId,
         ordre.optionLabel,
         ordre.text ?? null,
+        cutoff,
+        doneBlocks,
       ),
     db
       .prepare(
@@ -278,20 +315,30 @@ export async function createOrdre(db: D1Database, decision: Decision, req: Ordre
       .bind(nowIso, by, replaced ? 'remplacer' : 'creer', ordre.id, ordre.projectId, ordre.decisionId, ordre.optionId, replaced ? `remplace ${replaced.id}` : 'en_attente'),
   ]);
   // Le pilote a pris l'ordre précédent entre la lecture et l'écriture.
-  if (!results[2]?.meta.changes) conflict(await holderOf());
+  if (!results[4]?.meta.changes) conflict(await holderOf());
   return ordre;
 }
 
 /** Ordres d'un statut, pour le pilote. `en_attente` : seulement ceux qui ne sont pas expirés (§ 4.3). */
 export async function listOrdres(db: D1Database, status: OrdreStatus, now: Date): Promise<Ordre[]> {
   const nowIso = now.toISOString();
-  const sql =
+  const cutoff = takenCutoff(nowIso);
+  // Chaque requête lie exactement ses paramètres ; les statuts rendus (expiré, abandonné) suivent `effectiveStatus`.
+  const statement =
     status === 'en_attente'
-      ? `SELECT ${COLUMNS} FROM ordres WHERE status = 'en_attente' AND expires_at > ?2 ORDER BY created_at LIMIT 100`
+      ? db.prepare(`SELECT ${COLUMNS} FROM ordres WHERE status = 'en_attente' AND expires_at > ?1 ORDER BY created_at LIMIT 100`).bind(nowIso)
       : status === 'expire'
-        ? `SELECT ${COLUMNS} FROM ordres WHERE status = 'expire' OR (status = 'en_attente' AND expires_at <= ?2) ORDER BY created_at DESC LIMIT 100`
-        : `SELECT ${COLUMNS} FROM ordres WHERE status = ?1 ORDER BY created_at DESC LIMIT 100`;
-  const { results } = await db.prepare(sql).bind(status, nowIso).all<OrdreRow>();
+        ? db
+            .prepare(`SELECT ${COLUMNS} FROM ordres WHERE status = 'expire' OR (status = 'en_attente' AND expires_at <= ?1) ORDER BY created_at DESC LIMIT 100`)
+            .bind(nowIso)
+        : status === 'pris'
+          ? db.prepare(`SELECT ${COLUMNS} FROM ordres WHERE status = 'pris' AND taken_at > ?1 ORDER BY created_at DESC LIMIT 100`).bind(cutoff)
+          : status === 'refuse'
+            ? db
+                .prepare(`SELECT ${COLUMNS} FROM ordres WHERE status = 'refuse' OR (status = 'pris' AND taken_at <= ?1) ORDER BY created_at DESC LIMIT 100`)
+                .bind(cutoff)
+            : db.prepare(`SELECT ${COLUMNS} FROM ordres WHERE status = 'fait' ORDER BY created_at DESC LIMIT 100`);
+  const { results } = await statement.all<OrdreRow>();
   return results.map((r) => toOrdre(r, nowIso));
 }
 
