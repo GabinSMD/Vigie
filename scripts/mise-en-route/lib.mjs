@@ -337,7 +337,25 @@ export function setVar(toml, key, value) {
 }
 
 /** Trouve la base D1 de Vigie dans `wrangler d1 list --json`. */
-export const findD1Database = (list, name = 'vigie') => list.find((db) => db.name === name) ?? null;
+/**
+ * Retire une variable de `[vars]` si elle y est (sinon rend le texte inchangé). Sert aux variables devenues
+ * des secrets Wrangler : un même nom ne peut pas être à la fois variable et secret au déploiement.
+ */
+export function removeVar(toml, key) {
+  const lines = toml.split('\n');
+  const section = sectionOf(lines, '[vars]');
+  if (!section) return toml;
+  const pattern = new RegExp(`^\\s*${key}\\s*=`);
+  const index = lines.findIndex((line, i) => i >= section.start && i < section.end && pattern.test(line));
+  if (index === -1) return toml;
+  lines.splice(index, 1);
+  return lines.join('\n');
+}
+
+/** Variables de `[vars]` devenues des secrets Wrangler (#52) : retirées de wrangler.toml par la mise en route. */
+export const VARS_NOW_SECRETS = Object.freeze(['ACCESS_ALLOWED_EMAIL']);
+
+export const findD1Database =(list, name = 'vigie') => list.find((db) => db.name === name) ?? null;
 
 /** Jeton porteur du pilote : 32 octets aléatoires, en base64url. Jamais écrit dans le dépôt. */
 export const newPilotToken = () => randomBytes(32).toString('base64url');
