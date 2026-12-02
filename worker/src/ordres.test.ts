@@ -1,7 +1,7 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { DecisionsResponse, Ordre, OrdreResponse, OrdresResponse } from '../../src/data/api';
 import { SECRET_WARNING, orderExpiresAt } from '../../src/data/ordre';
-import { resetAccessCache, teamIssuer, verifyAccess } from './access';
+import { CERTS_FORCE_MIN_MS, resetAccessCache, teamIssuer, verifyAccess } from './access';
 import { handle, type Deps, type Env } from './index';
 import { newOrdreId } from './ordres';
 import { AUD, CERTS_URL, TEAM, claims, makeTeam, type TestTeam } from './test/access';
@@ -584,9 +584,58 @@ describe('vérification Access', () => {
     expect(await verifyAccess(await req(), env, fetchFn, t)).toEqual({ ok: true, identity: { kind: 'user', email: 'gabin@example.org' } });
     expect(await verifyAccess(await req(), env, fetchFn, t)).toMatchObject({ ok: true });
     expect(calls.filter((c) => c === CERTS_URL)).toHaveLength(1);
-    const unknown = new Request(url('/'), { headers: { 'Cf-Access-Jwt-Assertion': await team.sign(claims(t, GABIN), { kid: 'autre' }) } });
-    expect(await verifyAccess(unknown, env, fetchFn, t)).toEqual({ ok: false, reason: 'unknown_key' });
+    const unknown = async (at: number) =>
+      new Request(url('/'), { headers: { 'Cf-Access-Jwt-Assertion': await team.sign(claims(at, GABIN), { kid: 'autre' }) } });
+    // Certificats lus il y a moins d'une minute : pas de relecture pour un kid inconnu.
+    expect(await verifyAccess(await unknown(t), env, fetchFn, t)).toEqual({ ok: false, reason: 'unknown_key' });
+    expect(calls.filter((c) => c === CERTS_URL)).toHaveLength(1);
+    // Plus d'une minute après : une relecture forcée…
+    const t2 = t + CERTS_FORCE_MIN_MS;
+    expect(await verifyAccess(await unknown(t2), env, fetchFn, t2)).toEqual({ ok: false, reason: 'unknown_key' });
     expect(calls.filter((c) => c === CERTS_URL)).toHaveLength(2);
+    // … puis plus aucune pendant une minute, même avec beaucoup de kid inconnus.
+    for (let i = 1; i <= 20; i++) {
+      expect(await verifyAccess(await unknown(t2 + i * 1000), env, fetchFn, t2 + i * 1000)).toEqual({ ok: false, reason: 'unknown_key' });
+    }
+    expect(calls.filter((c) => c === CERTS_URL)).toHaveLength(2);
+  });
+
+  it('une clé tournée est trouvée par la relecture forcée, une fois la minute passée', async () => {
+    const calls: string[] = [];
+    const env = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD };
+    const t = NOW.getTime();
+    let keys = { keys: [] as JsonWebKey[] };
+    const fetchFn: Deps['fetch'] = async (input) => {
+      calls.push(input);
+      return new Response(JSON.stringify(keys), { status: 200 });
+    };
+    const req = async (at: number) => new Request(url('/'), { headers: { 'Cf-Access-Jwt-Assertion': await team.sign(claims(at, GABIN)) } });
+    // Première lecture : la clé n'est pas encore publiée.
+    expect(await verifyAccess(await req(t), env, fetchFn, t)).toEqual({ ok: false, reason: 'unknown_key' });
+    keys = team.certs;
+    const t2 = t + CERTS_FORCE_MIN_MS;
+    expect(await verifyAccess(await req(t2), env, fetchFn, t2)).toMatchObject({ ok: true });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('certificats injoignables : au plus une relecture forcée par minute', async () => {
+    const calls: string[] = [];
+    const env = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD };
+    const t = NOW.getTime();
+    let up = true;
+    const fetchFn: Deps['fetch'] = async (input) => {
+      calls.push(input);
+      return up ? new Response(JSON.stringify(team.certs), { status: 200 }) : new Response('', { status: 500 });
+    };
+    const unknown = async (at: number) =>
+      new Request(url('/'), { headers: { 'Cf-Access-Jwt-Assertion': await team.sign(claims(at, GABIN), { kid: 'autre' }) } });
+    await verifyAccess(await unknown(t), env, fetchFn, t);
+    up = false;
+    const t2 = t + CERTS_FORCE_MIN_MS;
+    expect(await verifyAccess(await unknown(t2), env, fetchFn, t2)).toEqual({ ok: false, reason: 'certs_unavailable' });
+    // Les clés déjà lues restent ; la relecture n'est pas retentée avant une minute.
+    expect(await verifyAccess(await unknown(t2 + 1000), env, fetchFn, t2 + 1000)).toEqual({ ok: false, reason: 'unknown_key' });
+    expect(calls).toHaveLength(2);
   });
 
   it("reconnaît un jeton de service et refuse si les certificats sont injoignables", async () => {
