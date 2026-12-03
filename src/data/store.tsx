@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useReducer, useRef, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react';
 import { COST_ALERT_THRESHOLD, DAILY_SESSION_CAP, GLOBAL_COST_CAP, SESSIONS_TODAY, actionItems, projects } from './mock';
 import type { DecisionAnswer } from './api';
 import { decisionView, needsYou, type DecisionItem, type DecisionView, type LocalAnswer } from './decisionState';
@@ -193,8 +193,11 @@ export function reducer(state: DemoState, action: DemoAction): DemoState {
 }
 
 /** État affiché d'une décision, d'après tout ce que l'app sait pendant cette visite. */
-export const viewOf = (state: Pick<DemoState, 'answers' | 'ordres'>, item: DecisionItem): DecisionView =>
-  decisionView(item.decision, state.answers[item.id], state.ordres[item.id]);
+export const viewOf = (state: Pick<DemoState, 'answers' | 'ordres'>, item: DecisionItem, now: Date = new Date()): DecisionView =>
+  decisionView(item.decision, state.answers[item.id], state.ordres[item.id], now);
+
+/** Toutes les 30 s, les écrans se recalculent : une réponse « Envoyée » passe à « Pas partie » à son heure. */
+export const CLOCK_TICK = 30_000;
 
 /** Une ligne reste dans « À faire par toi » tant que tu n'as pas tranché. */
 export function pendingItems(state: DemoState, items: ActionItem[] = actionItems): ActionItem[] {
@@ -217,6 +220,8 @@ interface StoreValue {
   dispatch: (action: DemoAction) => void;
   /** État le plus récent, pour un envoi différé (le toast « Annuler » a pu passer entre-temps). */
   getState: () => DemoState;
+  /** Change toutes les 30 s (`CLOCK_TICK`) : sert seulement à recalculer ce qui dépend de l'heure. */
+  clock: number;
 }
 
 const StoreContext = createContext<StoreValue | null>(null);
@@ -226,7 +231,13 @@ export function StoreProvider({ children, initial = initialState }: { children: 
   const ref = useRef(state);
   ref.current = state;
   const getState = useCallback(() => ref.current, []);
-  const value = useMemo(() => ({ state, dispatch, getState }), [state, getState]);
+  /* Horloge : change la valeur du contexte, donc relance le calcul des états (expiration) sans recharger. */
+  const [clock, setClock] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setClock((c) => c + 1), CLOCK_TICK);
+    return () => window.clearInterval(id);
+  }, []);
+  const value = useMemo(() => ({ state, dispatch, getState, clock }), [state, getState, clock]);
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
 

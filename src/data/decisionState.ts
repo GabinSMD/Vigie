@@ -3,9 +3,9 @@ import { orderExpiresAt } from './ordre';
 import type { ActionItem } from './types';
 
 /**
- * État affiché d'une décision (docs/specs/en-attente-de-reponse.md § 3.3), à partir, du plus récent au plus ancien :
- * de la réponse locale de cette visite (données fictives, ou oui/non en un tap pendant ses 5 s d'annulation),
- * de l'ordre renvoyé par `POST /api/ordres` pendant cette visite, puis de l'ordre connu du Worker (`decision.answer`).
+ * État affiché d'une décision (docs/specs/en-attente-de-reponse.md § 3.3), à partir de la réponse locale de cette
+ * visite (données fictives, ou oui/non en un tap pendant ses 5 s d'annulation), sinon du plus récent des deux ordres
+ * connus : celui renvoyé par `POST /api/ordres` pendant la visite, et celui du Worker (`decision.answer`).
  */
 
 export type DecisionItem = Extract<ActionItem, { kind: 'decision' }>;
@@ -50,15 +50,35 @@ export const toDecisionItem = (decision: Decision): DecisionItem => ({
   decision,
 });
 
-export function decisionView(decision: Decision, local?: LocalAnswer, sent?: DecisionAnswer): DecisionView {
+/** Avancement d'un ordre : un même ordre ne revient jamais en arrière. */
+const STATUS_RANK: Record<DecisionAnswer['status'], number> = { en_attente: 0, pris: 1, fait: 2, refuse: 2, expire: 2 };
+
+/**
+ * Le plus à jour des deux ordres connus. Même ordre (même `id`) : le plus avancé (`pris` l'emporte sur
+ * `en_attente`) ; ordres différents : le plus récent (`createdAt`), celui de la visite à égalité.
+ */
+export function latestAnswer(sent?: DecisionAnswer, server?: DecisionAnswer): DecisionAnswer | undefined {
+  if (!sent || !server) return sent ?? server;
+  if (sent.id && sent.id === server.id) return STATUS_RANK[server.status] > STATUS_RANK[sent.status] ? server : sent;
+  return server.createdAt > sent.createdAt ? server : sent;
+}
+
+export const EXPIRED_REASON = "Le pilote ne l'a pas prise à temps.";
+
+/**
+ * `now` : un ordre `en_attente` dont `expiresAt` est passé est affiché « Pas partie » sans attendre de recharger
+ * (le Worker le rend `expire` à la lecture suivante, et le pilote ne le prendra plus).
+ */
+export function decisionView(decision: Decision, local?: LocalAnswer, sent?: DecisionAnswer, now: Date = new Date()): DecisionView {
   if (local) {
     const expiresAt = orderExpiresAt(new Date(local.at)).toISOString();
     return { phase: 'envoyee', answer: { optionId: local.optionId, text: local.text, createdAt: local.at, expiresAt }, editable: true };
   }
-  const a = sent ?? decision.answer;
+  const a = latestAnswer(sent, decision.answer);
   if (!a) return { phase: 'attente', editable: false };
   switch (a.status) {
     case 'en_attente':
+      if (new Date(a.expiresAt).getTime() <= now.getTime()) return { phase: 'expiree', answer: { ...a, reason: a.reason ?? EXPIRED_REASON }, editable: false };
       return { phase: 'envoyee', answer: a, editable: true };
     case 'pris':
       return { phase: 'envoyee', answer: a, editable: false };
