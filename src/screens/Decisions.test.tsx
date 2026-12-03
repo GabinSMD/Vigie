@@ -553,6 +553,43 @@ describe('Décisions en données réelles', () => {
     expect(within(after).queryByRole('button', { name: /Modifier|Répondre à nouveau/ })).not.toBeInTheDocument();
   });
 
+  it('« Modifier » refusé en 409 « Déjà répondue » : la carte passe à « Répondu », pas « Envoyée »', async () => {
+    const user = userEvent.setup();
+    stubApi(() => reply(409, { error: 'deja_repondue', message: 'Déjà répondue : le pilote a transmis une réponse.' }));
+    // Envoyée il y a une heure : une fois « Répondu », la carte reste dans « Répondues depuis 24 h ».
+    const createdAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const expiresAt = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+    // Une autre décision attend encore : l'accueil reste affiché, avec ses répondues repliées.
+    renderLive({ ...decisions, decisions: [{ ...decision, answer: { id: 'ord_A', status: 'en_attente', optionId: 'b', createdAt, expiresAt } }, yesNo] });
+    await user.click(within(card('Quel nom pour la page ?')).getByRole('button', { name: 'Modifier' }));
+    const c = card('Quel nom pour la page ?');
+    await user.click(within(c).getByRole('radio', { name: /Tableau/ }));
+    await user.click(within(c).getByRole('button', { name: 'Envoyer' }));
+    expect(await screen.findByText('Pas modifiée : Déjà répondue : le pilote a transmis une réponse.')).toBeInTheDocument();
+    // Plus rien à faire : la carte passe dans les répondues, repliées en fin de section.
+    const details = screen.getByText('Répondues depuis 24 h (1)').closest('details') as HTMLElement;
+    const after = within(details).getByRole('article', { name: 'Quel nom pour la page ?' });
+    expect(within(after).getByText('Répondu')).toBeInTheDocument();
+    expect(within(after).queryByText('Envoyée')).not.toBeInTheDocument();
+    expect(within(after).queryByText('Refusée')).not.toBeInTheDocument();
+    expect(within(after).queryByRole('alert')).not.toBeInTheDocument();
+    expect(after).toHaveTextContent(/Répondu le .+ : Tour de contrôle/);
+    expect(within(after).queryByRole('button', { name: /Modifier|Répondre à nouveau/ })).not.toBeInTheDocument();
+  });
+
+  it('« Modifier » refusé en 404 : message dans le formulaire, l’ancienne réponse reste active', async () => {
+    const user = userEvent.setup();
+    stubApi(() => reply(404, { error: 'decision_inconnue', message: 'Décision introuvable : elle a peut-être été retirée ou close entre-temps.' }));
+    renderLive(pending);
+    await user.click(within(card('Quel nom pour la page ?')).getByRole('button', { name: 'Modifier' }));
+    const c = card('Quel nom pour la page ?');
+    await user.click(within(c).getByRole('radio', { name: /Tableau/ }));
+    await user.click(within(c).getByRole('button', { name: 'Envoyer' }));
+    expect(await within(c).findByRole('alert')).toHaveTextContent('Décision introuvable');
+    expect(within(c).queryByText('Refusée')).not.toBeInTheDocument();
+    expect(within(c).queryByText('Répondu')).not.toBeInTheDocument();
+  });
+
   it('« Modifier » refusé en 422 : message dans le formulaire, l’ancienne réponse reste active', async () => {
     const user = userEvent.setup();
     stubApi(() => reply(422, { error: 'option_inconnue', message: 'Option inconnue : la question a changé, réponds à nouveau.' }));

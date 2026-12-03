@@ -19,12 +19,14 @@ routes = [
 
 # Cloudflare Access (variables, pas des secrets) : le Worker vérifie le JWT `Cf-Access-Jwt-Assertion`
 # sur /api/ordres avec les clés de ton équipe Access et l'audience de l'application « Vigie ».
-# ACCESS_ALLOWED_EMAIL : la seule adresse qui peut répondre (D2) ; ACCESS_PILOT_CLIENT_ID : Client ID du jeton
-# de service du pilote. À REMPLACER : la mise en route les écrit (étape ordres). Tant qu'elles sont factices, /api/ordres répond 401 ou 403.
+# ACCESS_PILOT_CLIENT_ID : Client ID du jeton de service du pilote. À REMPLACER : la mise en route les écrit (étape ordres).
+# Tant qu'elles sont factices, /api/ordres répond 401 ou 403.
+# ACCESS_ALLOWED_EMAIL (la seule adresse qui peut répondre, D2) n'est PAS ici : c'est un secret Wrangler posé par la
+# mise en route (étape secrets), pour que ton adresse ne soit pas dans ce dépôt public. Ne l'ajoute pas dans [vars] :
+# un même nom ne peut pas être à la fois variable et secret, et le déploiement échouerait.
 [vars]
 ACCESS_TEAM_DOMAIN = "a-remplacer.cloudflareaccess.com"
 ACCESS_AUD = "a-remplacer"
-ACCESS_ALLOWED_EMAIL = "a-remplacer@example.org"
 ACCESS_PILOT_CLIENT_ID = "a-remplacer.access"
 
 # Garde routes, workers_dev, etc. AU-DESSUS de [vars] et de [assets] : en TOML, une clé placée dessous irait dans [assets].
