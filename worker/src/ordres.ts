@@ -398,15 +398,43 @@ export async function updateOrdre(db: D1Database, id: string, update: OrdreUpdat
   return toOrdre(after!, nowIso);
 }
 
-/** Joint à chaque décision l'ordre le plus récent qui lui répond (`answer`). */
+/** D1 accepte 100 paramètres liés par requête : le projet + 90 décisions au plus. */
+export const ANSWER_BATCH = 90;
+
+/**
+ * Joint à chaque décision l'ordre le plus récent qui lui répond (`answer`). Seuls les ordres des décisions
+ * servies sont lus (index `ordres_decision`), jamais toute la table : elle ne fait que grandir.
+ * Une requête par projet et par paquet de 90 décisions, toutes envoyées en un seul lot.
+ */
 export async function attachAnswers(db: D1Database, decisions: Decision[], now: Date): Promise<Decision[]> {
   if (decisions.length === 0) return decisions;
   const nowIso = now.toISOString();
-  const { results } = await db.prepare(`SELECT ${COLUMNS} FROM ordres ORDER BY created_at DESC, rowid DESC`).all<OrdreRow>();
+  const byProject = new Map<string, string[]>();
+  for (const d of decisions) {
+    const ids = byProject.get(d.projectId) ?? [];
+    if (!ids.includes(d.id)) ids.push(d.id);
+    byProject.set(d.projectId, ids);
+  }
+  const statements: D1PreparedStatement[] = [];
+  for (const [projectId, ids] of byProject) {
+    for (let i = 0; i < ids.length; i += ANSWER_BATCH) {
+      const chunk = ids.slice(i, i + ANSWER_BATCH);
+      const marks = chunk.map((_, j) => `?${j + 2}`).join(', ');
+      statements.push(
+        db
+          .prepare(
+            `SELECT ${COLUMNS} FROM (
+               SELECT ${COLUMNS}, ROW_NUMBER() OVER (PARTITION BY decision_id ORDER BY created_at DESC, rowid DESC) AS rang
+               FROM ordres WHERE project_id = ?1 AND decision_id IN (${marks})
+             ) WHERE rang = 1`,
+          )
+          .bind(projectId, ...chunk),
+      );
+    }
+  }
   const latest = new Map<string, OrdreRow>();
-  for (const r of results) {
-    const key = `${r.project_id}\u0000${r.decision_id}`;
-    if (!latest.has(key)) latest.set(key, r);
+  for (const { results } of await db.batch<OrdreRow>(statements)) {
+    for (const r of results ?? []) latest.set(`${r.project_id}\u0000${r.decision_id}`, r);
   }
   return decisions.map((d) => {
     const row = latest.get(`${d.projectId}\u0000${d.id}`);

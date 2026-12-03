@@ -1,9 +1,9 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { DecisionsResponse, Ordre, OrdreResponse, OrdresResponse } from '../../src/data/api';
+import type { Decision, DecisionsResponse, Ordre, OrdreResponse, OrdresResponse } from '../../src/data/api';
 import { SECRET_WARNING, orderExpiresAt } from '../../src/data/ordre';
 import { CERTS_FORCE_MIN_MS, resetAccessCache, teamIssuer, verifyAccess } from './access';
 import { configured, handle, type Deps, type Env } from './index';
-import { ABANDONED_REASON, MESSAGES, TAKEN_TTL_MS, newOrdreId } from './ordres';
+import { ABANDONED_REASON, ANSWER_BATCH, MESSAGES, TAKEN_TTL_MS, attachAnswers, newOrdreId } from './ordres';
 import { AUD, CERTS_URL, TEAM, claims, makeTeam, type TestTeam } from './test/access';
 import { fakeD1 } from './test/d1';
 
@@ -574,6 +574,54 @@ describe('ordres côté pilote', () => {
   it('405 pour une autre méthode', async () => {
     const ctx = setup();
     expect((await handle(new Request(url('/api/ordres'), { method: 'DELETE' }), ctx.env, ctx.deps)).status).toBe(405);
+  });
+});
+
+describe('attachAnswers : seulement les ordres des décisions servies', () => {
+  const decisionOf = (projectId: string, id: string) => ({ projectId, id }) as Decision;
+  function insert(sqlite: ReturnType<typeof fakeD1>['sqlite'], projectId: string, decisionId: string, createdAt: string, optionId: string) {
+    sqlite
+      .prepare(
+        `INSERT INTO ordres (id, type, created_at, expires_at, by, project_id, decision_id, question, target, option_id, option_label, status)
+         VALUES (?, 'repondre', ?, '2099-01-01T00:00:00.000Z', 'gabin@example.org', ?, ?, 'Q', '{"kind":"issue","number":1}', ?, ?, 'fait')`,
+      )
+      .run(newOrdreId(new Date(createdAt)), createdAt, projectId, decisionId, optionId, optionId);
+  }
+
+  it('dernier ordre de chaque décision, par paquets sous la limite de 100 paramètres de D1, en un seul lot', async () => {
+    const { d1, sqlite } = fakeD1();
+    const ids = Array.from({ length: ANSWER_BATCH * 2 + 5 }, (_, i) => `decision-${i}`);
+    for (const id of ids) {
+      insert(sqlite, 'vigie', id, '2026-11-26T10:00:00.000Z', 'ancien');
+      insert(sqlite, 'vigie', id, '2026-11-26T11:00:00.000Z', 'recent');
+    }
+    insert(sqlite, 'vigie', 'decision-close', '2026-11-26T12:00:00.000Z', 'hors-liste');
+    insert(sqlite, 'autre', 'decision-0', '2026-11-26T12:00:00.000Z', 'autre-projet');
+
+    const bound: number[] = [];
+    let batches = 0;
+    const spy = {
+      prepare: (sql: string) => {
+        const statement = d1.prepare(sql);
+        return { bind: (...values: unknown[]) => (bound.push(values.length), statement.bind(...values)) };
+      },
+      batch: (statements: D1PreparedStatement[]) => (batches++, d1.batch(statements)),
+    } as unknown as D1Database;
+
+    const decisions = [...ids.map((id) => decisionOf('vigie', id)), decisionOf('treizero', 'sans-ordre')];
+    const out = await attachAnswers(spy, decisions, new Date('2026-11-27T00:00:00Z'));
+
+    expect(out.slice(0, ids.length).every((d) => d.answer?.optionId === 'recent')).toBe(true);
+    expect(out.at(-1)!.answer).toBeUndefined();
+    // 3 paquets pour « vigie » (90 + 90 + 5) et 1 pour « treizero », chacun ≤ 100 paramètres, en un seul aller-retour.
+    expect(bound).toEqual([ANSWER_BATCH + 1, ANSWER_BATCH + 1, 6, 2]);
+    expect(Math.max(...bound)).toBeLessThanOrEqual(100);
+    expect(batches).toBe(1);
+  });
+
+  it('ne lit pas la base sans décision', async () => {
+    const broken = { prepare: () => { throw new Error('lu'); }, batch: () => { throw new Error('lu'); } } as unknown as D1Database;
+    expect(await attachAnswers(broken, [], new Date())).toEqual([]);
   });
 });
 
