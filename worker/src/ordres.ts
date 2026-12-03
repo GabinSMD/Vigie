@@ -42,6 +42,7 @@ const fail = (status: number, error: string, message?: string): never => {
 export const MESSAGES = {
   unauthorized: 'Ta connexion a expiré : recharge la page pour te reconnecter.',
   forbidden: 'Seule ta connexion personnelle peut répondre à une décision.',
+  adresse_non_autorisee: "Cette adresse n'est pas autorisée à répondre : connecte-toi avec ton adresse personnelle.",
   bad_request: 'Requête illisible : recharge la page et réessaie.',
   cross_site: "Requête venue d'un autre site : refusée.",
   type_inconnu: "Type d'ordre inconnu.",
@@ -219,12 +220,18 @@ export function checkAnswer(decision: Decision, req: OrdreRequest): string | und
 /* --- Écriture --- */
 
 /**
+ * Valeur de `by` dans un ordre : une étiquette fixe, pas l'adresse. Une seule adresse peut répondre (D2,
+ * `ACCESS_ALLOWED_EMAIL`) ; elle n'est gardée que dans le journal (`who`) et ne circule pas jusqu'au pilote.
+ */
+export const OWNER_LABEL = 'gabin';
+
+/**
  * Contrôles 4 et 5 du § 4.2. Un ordre `en_attente` de la même décision est remplacé (« Modifier ») ;
  * après `pris` : 409 « Déjà transmise », sauf si le pilote l'a abandonné (`TAKEN_TTL_MS`) : il passe alors
  * à `refuse` et la nouvelle réponse part ; après `fait` : 409 « Déjà répondue », sauf pour une `action`
  * (« Pas encore » ne clôt pas la décision, § 5.4). Tout est écrit dans un seul lot (transaction D1).
  */
-export async function createOrdre(db: D1Database, decision: Decision, req: OrdreRequest, text: string | undefined, by: string, now: Date): Promise<Ordre> {
+export async function createOrdre(db: D1Database, decision: Decision, req: OrdreRequest, text: string | undefined, who: string, now: Date): Promise<Ordre> {
   const nowIso = now.toISOString();
   const key = [decision.projectId, decision.id] as const;
 
@@ -252,7 +259,7 @@ export async function createOrdre(db: D1Database, decision: Decision, req: Ordre
     type: 'repondre',
     createdAt: nowIso,
     expiresAt: orderExpiresAt(now).toISOString(),
-    by,
+    by: OWNER_LABEL,
     projectId: decision.projectId,
     decisionId: decision.id,
     question: decision.question,
@@ -307,7 +314,7 @@ export async function createOrdre(db: D1Database, decision: Decision, req: Ordre
         `INSERT INTO journal (at, who, action, ordre_id, project_id, decision_id, option_id, result)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM ordres WHERE id = ?4)`,
       )
-      .bind(nowIso, by, replaced ? 'remplacer' : 'creer', ordre.id, ordre.projectId, ordre.decisionId, ordre.optionId, replaced ? `remplace ${replaced.id}` : 'en_attente'),
+      .bind(nowIso, who, replaced ? 'remplacer' : 'creer', ordre.id, ordre.projectId, ordre.decisionId, ordre.optionId, replaced ? `remplace ${replaced.id}` : 'en_attente'),
   ]);
   // Le pilote a pris l'ordre précédent entre la lecture et l'écriture.
   if (!results[4]?.meta.changes) fail(409, 'deja_transmise', MESSAGES.deja_transmise);

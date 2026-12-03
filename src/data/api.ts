@@ -175,7 +175,7 @@ export interface Ordre {
   createdAt: string;
   /** ISO 8601 UTC (D10). */
   expiresAt: string;
-  /** Identité vérifiée par Cloudflare Access (adresse e-mail). */
+  /** Qui a répondu : l'étiquette fixe `gabin` (seule l'adresse autorisée peut répondre ; elle reste dans le journal). */
   by: string;
   projectId: string;
   decisionId: string;
