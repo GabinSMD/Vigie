@@ -1,4 +1,5 @@
-import { dateTimeFr, formatCap, formatCost, gauge, nextPilotPassFr, plural } from './format';
+import { nextPilotPass } from '../data/ordre';
+import { clockFr, dateTimeFr, formatCap, formatCost, gauge, nextPilotPassFr, plural } from './format';
 
 describe('format', () => {
   it('écrit les coûts à la française', () => {
@@ -27,5 +28,18 @@ describe('dates des décisions (heure de Paris)', () => {
     expect(nextPilotPassFr('2026-11-24T13:20:00Z')).toBe('vers 15 h');
     expect(nextPilotPassFr('2026-11-24T05:00:00Z')).toBe('vers 8 h');
     expect(nextPilotPassFr('2026-11-24T21:30:00Z')).toBe('demain vers 8 h');
+  });
+
+  it('même heure que celle qui fixe l’expiration (nextPilotPass), aux bornes et en heure d’été', () => {
+    // 20 h 59 à Paris → 21 h ; 21 h pile → demain 8 h ; minuit et demi → 8 h le jour même.
+    expect(nextPilotPassFr('2026-11-24T19:59:00Z')).toBe('vers 21 h');
+    expect(nextPilotPassFr('2026-11-24T20:00:00Z')).toBe('demain vers 8 h');
+    expect(nextPilotPassFr('2026-11-24T23:30:00Z')).toBe('vers 8 h');
+    // Heure d'été (UTC+2) : 13 h 20 UTC = 15 h 20 à Paris → 16 h.
+    expect(nextPilotPassFr('2026-07-10T13:20:00Z')).toBe('vers 16 h');
+    for (const iso of ['2026-11-24T13:20:00Z', '2026-11-24T20:00:00Z', '2026-11-24T23:30:00Z', '2026-07-10T13:20:00Z']) {
+      const pass = nextPilotPass(new Date(iso)).toISOString();
+      expect(nextPilotPassFr(iso)).toContain(`vers ${clockFr(pass).split(' h')[0].replace(/^0/, '')} h`);
+    }
   });
 });
