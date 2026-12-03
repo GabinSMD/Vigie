@@ -28,7 +28,18 @@ export interface DecisionView {
   answer?: Pick<DecisionAnswer, 'optionId' | 'text' | 'createdAt' | 'expiresAt' | 'doneAt' | 'result' | 'reason'>;
   /** Envoyée et pas encore prise par le pilote : « Modifier » est possible. */
   editable: boolean;
+  /**
+   * `kind: action` revenue « En attente » après « Pas encore » (§ 5.4) : la dernière réponse transmise,
+   * rappelée au-dessus du formulaire.
+   */
+  last?: Pick<DecisionAnswer, 'optionId' | 'text' | 'createdAt' | 'doneAt'>;
 }
+
+/**
+ * Option d'une `action` qui ne la clôt pas (§ 5.4, convention de la règle d'émission) : après elle, la carte
+ * revient « En attente ». Toute autre réponse transmise clôt l'action (« Répondu »), comme pour un `choix`.
+ */
+export const REOPENING_OPTION = 'pas-encore';
 
 export const decisionItemId = (d: Pick<Decision, 'projectId' | 'id'>) => `dec-${d.projectId}-${d.id}`;
 
@@ -52,6 +63,8 @@ export function decisionView(decision: Decision, local?: LocalAnswer, sent?: Dec
     case 'pris':
       return { phase: 'envoyee', answer: a, editable: false };
     case 'fait':
+      // § 5.4 : « Pas encore » ne clôt pas une action ; le Worker accepte une nouvelle réponse.
+      if (decision.kind === 'action' && a.optionId === REOPENING_OPTION) return { phase: 'attente', editable: false, last: a };
       return { phase: 'repondu', answer: a, editable: false };
     case 'expire':
       return { phase: 'expiree', answer: a, editable: false };

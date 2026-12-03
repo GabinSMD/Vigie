@@ -340,7 +340,7 @@ Clé : `(projectId, id)`.
 
 ### 5.4 Tests sur appareil et actions de Gabin
 
-Ce sont des `kind: action`. Leur réponse décrit un état (« Fait, ça marche », « Pas encore ») et peut porter un texte (ce que Gabin a vu). « Pas encore » ne clôt pas la décision : la carte revient « En attente » au passage suivant, avec « Dernière réponse : pas encore, le 26/11 ».
+Ce sont des `kind: action`. Leur réponse décrit un état (« Fait, ça marche », « Pas encore ») et peut porter un texte (ce que Gabin a vu). « Pas encore » ne clôt pas la décision : la carte revient « En attente » au passage suivant, avec « Dernière réponse : pas encore, le 26/11 ». L'app reconnaît cette réponse à l'`id` de l'option : `pas-encore` (convention de la règle d'émission). Toute autre réponse transmise (« Fait, ça marche »…) clôt l'action, comme un `choix` : « Répondu ».
 
 ### 5.5 Dependabot majeures
 

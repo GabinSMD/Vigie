@@ -60,6 +60,22 @@ describe('état (§ 3.3)', () => {
     expect(decisionView(d)).toMatchObject({ phase, editable });
   });
 
+  it('kind action : « Pas encore » ne la clôt pas, elle revient « En attente » avec la dernière réponse (§ 5.4)', () => {
+    const answer = { status: 'fait' as const, optionId: 'pas-encore', createdAt: base.askedAt, expiresAt: base.askedAt, doneAt: base.askedAt };
+    expect(decisionView({ ...base, kind: 'action', answer })).toEqual({ phase: 'attente', editable: false, last: answer });
+    expect(needsYou(decisionView({ ...base, kind: 'action', answer }).phase)).toBe(true);
+    // Un choix, lui, est clos par sa réponse, même avec une option `pas-encore`.
+    expect(decisionView({ ...base, kind: 'choix', answer }).phase).toBe('repondu');
+  });
+
+  it('kind action : toute autre réponse transmise la clôt (« Répondu »)', () => {
+    const answer = { status: 'fait' as const, optionId: 'fait', createdAt: base.askedAt, expiresAt: base.askedAt, doneAt: base.askedAt };
+    const view = decisionView({ ...base, kind: 'action', answer });
+    expect(view).toMatchObject({ phase: 'repondu', editable: false, answer: { optionId: 'fait' } });
+    expect(view.last).toBeUndefined();
+    expect(needsYou(view.phase)).toBe(false);
+  });
+
   it('une réponse locale passe avant l’ordre connu', () => {
     const d = { ...base, answer: { status: 'expire' as const, optionId: 'oui', createdAt: base.askedAt, expiresAt: base.askedAt } };
     expect(decisionView(d, { optionId: 'non', at: '2026-11-24T15:00:00Z' })).toMatchObject({

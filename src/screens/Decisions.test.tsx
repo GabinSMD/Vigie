@@ -264,6 +264,21 @@ describe('La carte de décision', () => {
     expect(c).not.toHaveTextContent('Recommandé');
   });
 
+  it('kind action déjà répondue (« Pas encore ») : revient « En attente » avec la dernière réponse, et se répond à nouveau (§ 5.4)', async () => {
+    const user = userEvent.setup();
+    go('#/projets/treizero');
+    render(<App />);
+    const c = card(/Teste la feuille de match/);
+    expect(within(c).getByText('Attend toi')).toHaveAttribute('data-status', 'attention');
+    expect(within(c).queryByText('Répondu')).not.toBeInTheDocument();
+    expect(c).toHaveTextContent(/Dernière réponse : Pas encore, le \d{2}\/\d{2} à \d{2} h \d{2}/);
+    await user.click(within(c).getByRole('radio', { name: /Fait, tout marche/ }));
+    await user.click(within(c).getByRole('button', { name: 'Envoyer' }));
+    const after = card(/Teste la feuille de match/);
+    expect(within(after).getByText('Envoyée')).toBeInTheDocument();
+    expect(after).toHaveTextContent('Ton choix : Fait, tout marche');
+  });
+
   it('irréversible : « Envoyer » ouvre une confirmation qui rappelle le choix et le texte', async () => {
     const user = userEvent.setup();
     go('#/projets/streambox');
