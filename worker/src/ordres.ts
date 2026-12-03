@@ -42,6 +42,7 @@ const fail = (status: number, error: string, message?: string): never => {
 export const MESSAGES = {
   unauthorized: 'Ta connexion a expiré : recharge la page pour te reconnecter.',
   forbidden: 'Seule ta connexion personnelle peut répondre à une décision.',
+  adresse_non_autorisee: "Cette adresse n'est pas autorisée à répondre : connecte-toi avec ton adresse personnelle.",
   bad_request: 'Requête illisible : recharge la page et réessaie.',
   cross_site: "Requête venue d'un autre site : refusée.",
   type_inconnu: "Type d'ordre inconnu.",

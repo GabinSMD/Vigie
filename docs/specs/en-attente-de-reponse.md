@@ -380,6 +380,7 @@ Tant que Vigie n'est pas en ligne, le pilote liste les décisions dans son point
 
   C'est un garde-fou, pas une garantie : la règle reste la vraie protection.
 - **Pilote** : applique le même filtre avant `send_message` ou un commentaire ; en cas de doute, il refuse l'ordre (« Ressemble à un secret ») au lieu de le transmettre.
+- **Données personnelles** (décision de Gabin du 27/11/2026) : pas d'adresse e-mail ni de numéro de téléphone dans une question, un contexte, une option ou un livrable. Le pilote les retire de l'instantané ; le Worker les remplace aussi par « [retiré] » dans `GET /api/sessions` et `GET /api/decisions`, y compris dans les blocs `decision` des issues et des PR (`redactPersonalData`, `src/data/personalData.ts`, règles dans [`../instantane-sessions.md`](../instantane-sessions.md#données-personnelles--ce-que-le-worker-retire)). Remplacer plutôt que refuser : la décision reste affichée et peut recevoir sa réponse. Le texte libre des réponses (`POST /api/ordres`), écrit par Gabin lui-même, n'est pas filtré.
 - Rien de tout cela n'est affiché, journalisé ni recopié dans l'instantané : un texte refusé n'est pas stocké.
 
 ## 8. Découpage en lots d'implémentation
