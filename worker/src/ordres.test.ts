@@ -2,8 +2,8 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { DecisionsResponse, Ordre, OrdreResponse, OrdresResponse } from '../../src/data/api';
 import { SECRET_WARNING, orderExpiresAt } from '../../src/data/ordre';
 import { CERTS_FORCE_MIN_MS, resetAccessCache, teamIssuer, verifyAccess } from './access';
-import { handle, type Deps, type Env } from './index';
-import { ABANDONED_REASON, TAKEN_TTL_MS, newOrdreId } from './ordres';
+import { configured, handle, type Deps, type Env } from './index';
+import { ABANDONED_REASON, MESSAGES, TAKEN_TTL_MS, newOrdreId } from './ordres';
 import { AUD, CERTS_URL, TEAM, claims, makeTeam, type TestTeam } from './test/access';
 import { fakeD1 } from './test/d1';
 
@@ -258,6 +258,8 @@ describe('POST et PATCH /api/ordres : requêtes intersites (CSRF) et rôles', ()
     const ctx = setup();
     const response = await asUser(ctx, answer('1039-critere-reprise', 'trois-verts'), { email: 'intrus@example.com' });
     expect(response.status).toBe(403);
+    // Message propre à l'adresse, pas celui du jeton de service.
+    expect(await response.json()).toEqual({ error: 'forbidden', message: MESSAGES.adresse_non_autorisee });
     expect(ctx.count('ordres')).toBe(0);
     expect(ctx.count('journal')).toBe(0);
     // Pas de comparaison par suffixe ni par inclusion.
@@ -266,8 +268,8 @@ describe('POST et PATCH /api/ordres : requêtes intersites (CSRF) et rôles', ()
     expect(ctx.count('ordres')).toBe(0);
   });
 
-  it('ACCESS_ALLOWED_EMAIL absente : 401 access_not_configured', async () => {
-    for (const ACCESS_ALLOWED_EMAIL of [undefined, '  ']) {
+  it('ACCESS_ALLOWED_EMAIL absente ou factice : 401 access_not_configured', async () => {
+    for (const ACCESS_ALLOWED_EMAIL of [undefined, '  ', 'a-remplacer@example.org', ' A-Remplacer@example.org ']) {
       const ctx = setup({ ACCESS_ALLOWED_EMAIL });
       const response = await asUser(ctx, answer('1039-critere-reprise', 'trois-verts'));
       expect(response.status).toBe(401);
@@ -291,10 +293,20 @@ describe('POST et PATCH /api/ordres : requêtes intersites (CSRF) et rôles', ()
     const jwt = await team.sign(claims(NOW.getTime(), { common_name: 'autre-client.access' }));
     const headers = { 'Cf-Access-Jwt-Assertion': jwt, Authorization: `Bearer ${PILOT_TOKEN}` };
     expect((await handle(new Request(url('/api/ordres'), { headers }), ctx.env, ctx.deps)).status).toBe(403);
-    const ctx2 = setup({ ACCESS_PILOT_CLIENT_ID: undefined });
-    const response = await asPilot(ctx2, 'GET', '/api/ordres');
-    expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({ error: 'access_not_configured' });
+    for (const ACCESS_PILOT_CLIENT_ID of [undefined, 'a-remplacer.access']) {
+      const ctx2 = setup({ ACCESS_PILOT_CLIENT_ID });
+      const response = await asPilot(ctx2, 'GET', '/api/ordres');
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({ error: 'access_not_configured' });
+    }
+  });
+
+  it('configured : écarte les valeurs absentes, vides ou factices, garde les vraies', () => {
+    for (const value of [undefined, '', '  ', 'a-remplacer', 'a-remplacer.access', 'a-remplacer@example.org', 'A-REMPLACER.cloudflareaccess.com']) {
+      expect(configured(value)).toBeNull();
+    }
+    expect(configured(' abc123.access ')).toBe('abc123.access');
+    expect(configured('a-remplacerx@example.org')).toBe('a-remplacerx@example.org');
   });
 });
 

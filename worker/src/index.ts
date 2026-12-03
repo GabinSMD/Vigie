@@ -94,6 +94,17 @@ async function access(request: Request, env: Env, deps: Deps): Promise<Auth> {
   return { ok: false, response: json({ error: 'unauthorized', message: MESSAGES.unauthorized }, 401) };
 }
 
+/**
+ * Valeur de configuration utilisable, ou `null` si elle est absente, vide ou encore factice
+ * (`a-remplacer…`, valeurs livrées dans `worker/wrangler.toml` avant la mise en route) :
+ * une valeur factice donne 401 `access_not_configured`, pas un 403 trompeur.
+ */
+export function configured(value: string | undefined): string | null {
+  const trimmed = value?.trim();
+  if (!trimmed || /^a-remplacer(?:$|[.@])/i.test(trimmed)) return null;
+  return trimmed;
+}
+
 const notConfigured = () => json({ error: 'access_not_configured', message: MESSAGES.unauthorized }, 401);
 
 /**
@@ -103,7 +114,7 @@ const notConfigured = () => json({ error: 'access_not_configured', message: MESS
 async function pilot(request: Request, env: Env, deps: Deps): Promise<Auth> {
   const auth = await access(request, env, deps);
   if (!auth.ok) return auth;
-  const clientId = env.ACCESS_PILOT_CLIENT_ID?.trim();
+  const clientId = configured(env.ACCESS_PILOT_CLIENT_ID);
   if (!clientId) return { ok: false, response: notConfigured() };
   if (auth.identity.kind !== 'service' || auth.identity.clientId !== clientId) {
     (deps.log ?? (() => {}))('ordres: route du pilote appelée sans son jeton de service');
@@ -144,11 +155,11 @@ async function ordres(request: Request, env: Env, deps: Deps, pathname: string):
     // Le pilote (jeton de service) ne crée jamais d'ordre : seule ta connexion le peut.
     if (auth.identity.kind !== 'user') return json({ error: 'forbidden', message: MESSAGES.forbidden }, 403);
     // D2 : ta seule adresse, comparée exactement, même si la politique Access était élargie.
-    const allowed = env.ACCESS_ALLOWED_EMAIL?.trim().toLowerCase();
+    const allowed = configured(env.ACCESS_ALLOWED_EMAIL)?.toLowerCase();
     if (!allowed) return notConfigured();
     if (auth.identity.email.trim().toLowerCase() !== allowed) {
       (deps.log ?? (() => {}))('ordres: adresse non autorisée');
-      return json({ error: 'forbidden', message: MESSAGES.forbidden }, 403);
+      return json({ error: 'forbidden', message: MESSAGES.adresse_non_autorisee }, 403);
     }
     if (!db) return json({ error: 'db_unavailable' }, 503);
     const req = parseOrdreRequest(await readJson(request));
