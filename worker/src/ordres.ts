@@ -34,8 +34,8 @@ export class OrdreError extends Error {
   }
 }
 
-const fail = (status: number, error: string, message?: string): never => {
-  throw new OrdreError(status, { error, ...(message ? { message } : {}) });
+const fail = (status: number, error: string, message?: string, extra: Partial<ApiError> = {}): never => {
+  throw new OrdreError(status, { error, ...(message ? { message } : {}), ...extra });
 };
 
 /** Messages affichés sur la carte (§ 3.3), en tutoiement. */
@@ -238,16 +238,21 @@ export async function createOrdre(db: D1Database, decision: Decision, req: Ordre
   const cutoff = takenCutoff(nowIso);
   // Après `fait`, la décision est close, sauf pour une `action`.
   const doneBlocks = decision.kind === 'action' ? 0 : 1;
-  const holder = await db
-    .prepare(
-      `SELECT status FROM ordres WHERE project_id = ?1 AND decision_id = ?2
-       AND ((status = 'pris' AND taken_at > ?3) OR (?4 = 1 AND status = 'fait')) ORDER BY created_at DESC LIMIT 1`,
-    )
-    .bind(...key, cutoff, doneBlocks)
-    .first<{ status: OrdreStatus }>();
-  if (holder) {
-    fail(409, holder.status === 'pris' ? 'deja_transmise' : 'deja_repondue', holder.status === 'pris' ? MESSAGES.deja_transmise : MESSAGES.deja_repondue);
-  }
+  /* Réponse prise (non abandonnée) ou transmise qui bloque le nouvel envoi : renvoyée avec le 409 pour que la carte l'affiche (§ 3.3). */
+  const holderOf = () =>
+    db
+      .prepare(
+        `SELECT ${COLUMNS} FROM ordres WHERE project_id = ?1 AND decision_id = ?2
+         AND ((status = 'pris' AND taken_at > ?3) OR (?4 = 1 AND status = 'fait')) ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .bind(...key, cutoff, doneBlocks)
+      .first<OrdreRow>();
+  const conflict = (row: OrdreRow | null): never =>
+    row?.status === 'fait'
+      ? fail(409, 'deja_repondue', MESSAGES.deja_repondue, { answer: toAnswer(row, nowIso) })
+      : fail(409, 'deja_transmise', MESSAGES.deja_transmise, row ? { answer: toAnswer(row, nowIso) } : {});
+  const holder = await holderOf();
+  if (holder) conflict(holder);
   const replaced = await db
     .prepare(`SELECT id FROM ordres WHERE project_id = ?1 AND decision_id = ?2 AND status = 'en_attente' AND expires_at > ?3`)
     .bind(...key, nowIso)
@@ -317,7 +322,7 @@ export async function createOrdre(db: D1Database, decision: Decision, req: Ordre
       .bind(nowIso, who, replaced ? 'remplacer' : 'creer', ordre.id, ordre.projectId, ordre.decisionId, ordre.optionId, replaced ? `remplace ${replaced.id}` : 'en_attente'),
   ]);
   // Le pilote a pris l'ordre précédent entre la lecture et l'écriture.
-  if (!results[4]?.meta.changes) fail(409, 'deja_transmise', MESSAGES.deja_transmise);
+  if (!results[4]?.meta.changes) conflict(await holderOf());
   return ordre;
 }
 
