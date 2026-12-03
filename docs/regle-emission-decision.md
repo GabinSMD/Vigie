@@ -18,7 +18,7 @@ Le texte ci-dessous est **prêt à coller** dans le `CLAUDE.md` global des sessi
   - `reversible` : `oui` ou `non` (peut-on revenir en arrière sans perte de données, d'argent ou de publication ?). En cas de doute : `non` ;
   - `topic` : `securite`, `argent`, `donnees`, `legal`, `produit` ou `technique`. Plusieurs domaines : le plus sensible, dans cet ordre.
 - Champs facultatifs :
-  - `kind` : `choix` (par défaut), `action` (Gabin doit faire quelque chose puis dire où il en est) ou `validation` (livrable à accepter ou à faire reprendre) ;
+  - `kind` : `choix` (par défaut), `action` (Gabin doit faire quelque chose puis dire où il en est) ou `validation` (livrable à accepter ou à faire reprendre). Pour une `action`, l'option qui veut dire « pas encore fait » a l'`id` **`pas-encore`** : c'est la seule réponse après laquelle la carte revient « En attente » ; toute autre réponse clôt l'action ;
   - `option` : 2 à 5 lignes `id | libellé | détail` (`id` : 1 à 20 caractères parmi `a-z`, `0-9`, `-` ; libellé : 60 caractères au plus, sans `|` ; détail facultatif, 100 caractères au plus : coût, délai, risque). Sans option, la décision est un oui/non ;
   - `recommended` : l'`id` de l'option que tu recommandes (`oui` ou `non` sans options). Donne-la dès que tu as un avis : Vigie ne la calcule jamais. Pour une `action`, c'est la réponse attendue si tout va bien ;
   - `freeText` : `non`, `facultatif` (par défaut) ou `obligatoire` (ex. « Quel nom pour le dépôt ? ») ;
