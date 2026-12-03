@@ -127,7 +127,7 @@ Côté pilote, l'écriture est faite par `pilote-cloud/instantane.sh` et l'étap
 - **Secrets** : le même filtre que `looksLikeSecret` (`src/data/secrets.ts`, liste dans [`specs/en-attente-de-reponse.md`](specs/en-attente-de-reponse.md) § 7), plus les liens `claude.ai/code/session_…`. En cas de refus, l'erreur donne le **chemin du champ** (ex. `sessions[2].summary`), jamais sa valeur.
 - **Données personnelles** (décision de Gabin du 27/11/2026, revue de sécurité de homelab-config#119, point 5) : le script refuse aussi les adresses e-mail et les numéros de téléphone (formats français, `+33` ou `0033`, et internationaux en `+`). Avant d'écrire, le pilote les remplace par « [retiré] ». Ce filtre ne fait pas partie de `looksLikeSecret` ; le Worker l'applique aussi en seconde ligne (section suivante).
 - **`costUsd`** : recopié depuis `external_metadata.usage.cost_usd` de `get_session` (champ observé le 27/11/2026, voir [`conception-donnees-reelles.md`](conception-donnees-reelles.md) § 6), omis s'il manque. Non affiché en V1 (D7).
-- **Pas encore de `questions[]`** : la lecture des blocs `decision` par le pilote viendra dans une autre PR de homelab-config. D'ici là, les décisions viennent seulement des issues et des PR (lues par le Worker).
+- **Pas encore de `questions[]`** : la lecture des blocs `decision` par le pilote viendra dans une autre PR de homelab-config. D'ici là, les décisions viennent seulement des issues et des PR (lues par le Worker) et des livrables de l'instantané (`deliverables[]`).
 
 ## Données personnelles : ce que le Worker retire
 
