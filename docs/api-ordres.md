@@ -15,7 +15,7 @@ App (toi, connexion Access)          Worker Vigie (D1 : ordres + journal)       
 ```
 
 - Liste fermée de types : `repondre` seulement en V1. Tout autre type est refusé (422) par le Worker et doit être ignoré par le pilote.
-- Cycle de vie : `en_attente` → `pris` → `fait` | `refuse`. Un ordre `en_attente` non pris avant `expiresAt` devient `expire` (D10). Un nouvel envoi de l'app remplace l'ordre encore `en_attente` (l'ancien passe à `refuse`, « Remplacée par une nouvelle réponse. ») ; après `pris`, l'app reçoit 409 « Déjà transmise ».
+- Cycle de vie : `en_attente` → `pris` → `fait` | `refuse`. Un ordre `en_attente` non pris avant `expiresAt` devient `expire` (3 h, D10 : voir § 5). Un nouvel envoi de l'app remplace l'ordre encore `en_attente` (l'ancien passe à `refuse`, « Remplacée par une nouvelle réponse. ») ; après `pris`, l'app reçoit 409 « Déjà transmise ».
 - **Ordre abandonné** : un ordre `pris` sans `fait` ni `refuse` **2 h** après `takenAt` (le pilote s'est arrêté en route) est rendu `refuse`, avec la raison « Le pilote l'a prise sans la terminer : elle a peut-être été transmise, vérifie avant de répondre à nouveau. ». La carte propose alors « Répondre à nouveau » ; ce nouvel envoi écrit `refuse` sur l'ancien ordre (journal : `vigie`, `refuse`) et part normalement. Tant qu'aucune nouvelle réponse n'est arrivée, le pilote peut encore terminer l'ordre (`fait` ou `refuse`) ; après, son `PATCH` reçoit 409.
 - Chaque création, prise, fin ou refus est recopié dans la table `journal` (qui, quoi, quand, option, résultat). **Jamais le texte** de la réponse, et un texte refusé (secret, trop long…) n'est ni stocké ni journalisé.
 
@@ -23,12 +23,12 @@ App (toi, connexion Access)          Worker Vigie (D1 : ordres + journal)       
 
 | Route | Qui | Exigé |
 | --- | --- | --- |
-| `POST /api/ordres` | toi, depuis l'app | JWT Access valide d'une **personne** dont l'`email` est exactement `ACCESS_ALLOWED_EMAIL` (casse et espaces autour ignorés), sinon 403. Un jeton de service reçoit 403 : le pilote ne crée jamais d'ordre. |
+| `POST /api/ordres` | toi, depuis l'app | JWT Access valide d'une **personne** dont l'`email` est exactement `ACCESS_ALLOWED_EMAIL` (secret Wrangler ; casse et espaces autour ignorés), sinon 403. Un jeton de service reçoit 403 : le pilote ne crée jamais d'ordre. |
 | `GET /api/ordres`, `PATCH /api/ordres/:id` | le pilote | JWT Access valide du **jeton de service** dont le `common_name` est exactement `ACCESS_PILOT_CLIENT_ID` (une connexion personnelle ou un autre jeton : 403), **et** `Authorization: Bearer <PILOT_TOKEN>`. |
 
 `POST` et `PATCH` sont aussi protégés contre les requêtes intersites (CSRF), avant toute lecture du corps : `Content-Type: application/json` obligatoire (sinon **415** ; un formulaire HTML ne peut pas l'envoyer sans requête préalable CORS, à laquelle le Worker ne répond pas), et **403** si `Sec-Fetch-Site` est présent et différent de `same-origin`, ou si `Origin` est présent et différent de l'origine de la requête. Le pilote envoie `Content-Type: application/json` sur ses `PATCH` ; un client hors navigateur n'envoie ni `Origin` ni `Sec-Fetch-Site`.
 
-Le Worker vérifie lui-même l'en-tête `Cf-Access-Jwt-Assertion` qu'Access ajoute à chaque requête : signature RS256 avec les clés publiques de l'équipe (`https://<équipe>.cloudflareaccess.com/cdn-cgi/access/certs`, gardées une heure, relues si la clé a tourné, au plus une fois par minute), émetteur, audience (`ACCESS_AUD`), `exp`/`nbf` (60 s de tolérance). Sans en-tête valide : **401**. Tant que `ACCESS_TEAM_DOMAIN` et `ACCESS_AUD` sont factices, toutes ces routes répondent 401 ; sans `ACCESS_ALLOWED_EMAIL` (resp. `ACCESS_PILOT_CLIENT_ID`), `POST` (resp. les routes du pilote) répondent 401 `access_not_configured`.
+Le Worker vérifie lui-même l'en-tête `Cf-Access-Jwt-Assertion` qu'Access ajoute à chaque requête : signature RS256 avec les clés publiques de l'équipe (`https://<équipe>.cloudflareaccess.com/cdn-cgi/access/certs`, gardées une heure, relues si la clé a tourné, au plus une fois par minute), émetteur, audience (`ACCESS_AUD`), `exp`/`nbf` (60 s de tolérance). Sans en-tête valide : **401**. Tant que `ACCESS_TEAM_DOMAIN` et `ACCESS_AUD` sont factices, toutes ces routes répondent 401 ; sans `ACCESS_ALLOWED_EMAIL` (resp. `ACCESS_PILOT_CLIENT_ID`), ou tant qu'elle vaut encore sa valeur factice `a-remplacer…`, `POST` (resp. les routes du pilote) répondent 401 `access_not_configured`. Une autre adresse que `ACCESS_ALLOWED_EMAIL` reçoit 403 « Cette adresse n'est pas autorisée à répondre… ».
 
 `PILOT_TOKEN` est un secret Wrangler (32 octets aléatoires), comparé en temps constant ; absent côté Worker, toutes les routes du pilote répondent 401.
 
@@ -71,10 +71,10 @@ Contrôles, dans l'ordre du § 4.2 :
 1. identité Access d'une personne : sinon 401 (403 pour un jeton de service ou une autre adresse que `ACCESS_ALLOWED_EMAIL`), puis garde CSRF (415, 403) ;
 2. corps lisible (400), `type` dans la liste fermée (422 `type_inconnu`), décision connue du Worker pour ce projet (relue comme `GET /api/decisions`, 404 `decision_inconnue`), `optionId` parmi ses options (422 `option_inconnue`), texte présent si `freeText: obligatoire` (422 `texte_manquant`), absent si `non` (422 `texte_interdit`) ;
 3. texte de 2000 caractères au plus (422 `texte_trop_long`), filtre `looksLikeSecret` (422 `secret`, avec le message de l'écran) ;
-4. une seule réponse active : remplace l'ordre `en_attente`, 409 `deja_transmise` après `pris`, 409 `deja_repondue` après `fait` (sauf `kind: action`, où « Pas encore » ne clôt pas la décision) ;
+4. une seule réponse active : remplace l'ordre `en_attente`, 409 `deja_transmise` après `pris`, 409 `deja_repondue` après `fait` (sauf `kind: action`, où « Pas encore » ne clôt pas la décision). Le corps du 409 porte la réponse qui bloque (`answer`, au format `DecisionAnswer`) : l'app l'affiche « Envoyée » (non modifiable) ou « Répondu », et non « Refusée », car elle n'est pas perdue ;
 5. écriture de l'ordre et du journal dans une seule transaction D1.
 
-`id`, `by`, `createdAt`, `expiresAt`, `target`, `question` et `optionLabel` sont fixés par le Worker ; ce que la requête envoie d'autre est ignoré. Réponse **201** : `{ "ordre": Ordre }`.
+`id`, `by`, `createdAt`, `expiresAt`, `target`, `question` et `optionLabel` sont fixés par le Worker ; ce que la requête envoie d'autre est ignoré. `by` vaut toujours l'étiquette `gabin` : seule `ACCESS_ALLOWED_EMAIL` peut répondre, et l'adresse n'est gardée que dans le journal (`who`), pas dans l'ordre que lit le pilote. Réponse **201** : `{ "ordre": Ordre }`.
 
 ### `GET /api/ordres?status=<statut>` (pilote)
 
@@ -86,7 +86,7 @@ Contrôles, dans l'ordre du § 4.2 :
   "type": "repondre",
   "createdAt": "2026-11-26T13:05:00.000Z",
   "expiresAt": "2026-11-26T16:05:00.000Z",
-  "by": "toi@example.org",
+  "by": "gabin",
   "projectId": "ffd-connect",
   "decisionId": "1039-critere-reprise",
   "question": "Quel critère pour reprendre les mises en production sur staging ?",

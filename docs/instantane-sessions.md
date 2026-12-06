@@ -5,8 +5,8 @@ Ce que le **pilote** écrit dans KV et que le Worker relit (`GET /api/sessions`)
 - Clé KV : `snapshot`, dans l'espace `VIGIE_SNAPSHOT`.
 - Type TypeScript de référence : [`src/data/snapshot.ts`](../src/data/snapshot.ts) (`SessionSnapshot`).
 - Dates en **ISO 8601 UTC** (`2026-11-24T14:02:00Z`). L'app les transforme en « il y a 12 min » et affiche « Données de 15 h 02 » (heure de Paris) pour l'âge de l'instantané.
-- Pas de coût affiché en V1 (D7). Le champ `costUsd` est facultatif : le pilote peut le remplir s'il le lit, l'app l'ignore.
-- Jamais de clé, de jeton ni de mot de passe dans l'instantané, y compris dans `summary` ou `events`.
+- Pas de coût affiché en V1 (D7). Le champ `costUsd` est facultatif : le pilote le remplit quand `get_session` le donne, l'app l'ignore.
+- Jamais de clé, de jeton, de mot de passe, d'adresse e-mail ni de numéro de téléphone dans l'instantané, y compris dans `summary` ou `events` (voir [Ce que le pilote garantit](#ce-que-le-pilote-garantit)).
 
 ## Forme
 
@@ -116,6 +116,36 @@ Exemple d'une question complète :
 ```
 
 Aucun secret ni lien `claude.ai/code/session_…` : un bloc qui en contient (ou qui y ressemble : préfixes `ghp_`, `sk-`, `AKIA`…, longue chaîne de lettres et de chiffres, `password=`, identifiants dans une adresse ; liste complète dans la spécification § 7) est refusé en entier et n'est jamais recopié. L'app actuelle n'affiche encore que `title`, `detail` et `prRef` ; les autres champs seront lus par le lot 3 (écran).
+
+## Ce que le pilote garantit
+
+Côté pilote, l'écriture est faite par `pilote-cloud/instantane.sh` et l'étape « 0 septies » de `pilote-cloud/consignes.md`, dans `GabinSMD/homelab-config` (issue #117, PR #119, revue de suivi dans la PR #123). Ce travail n'est pas encore sur `main` de homelab-config : il attend sur la branche `feat/117-pilote-instantane-forgejo`, à faire passer par Forgejo (homelab-config#125). Les règles ci-dessous sont celles de cette branche.
+
+- **Quand** : l'instantané est écrit à chaque passage, même quand il n'y a rien à signaler (D6), juste avant la notification du passage.
+- **Liste blanche des clés** : le script vérifie la forme et refuse toute clé hors du format v1 décrit sur cette page, à tous les niveaux (document, `sessions[]`, `events[]`, `disconnected`, `questions[]`, `deliverables[]`). Il vérifie aussi le type des champs facultatifs de `questions[]` (tableau ci-dessus). Un instantané refusé n'est pas écrit : le Worker garde le précédent.
+- **Omission plutôt que `null`** : un champ facultatif inconnu (`ref`, `linkedPr`, `waitingFor`, `disconnected`, `costUsd`) est **omis**, jamais écrit à `null`. Le script refuse `null`.
+- **Secrets** : le même filtre que `looksLikeSecret` (`src/data/secrets.ts`, liste dans [`specs/en-attente-de-reponse.md`](specs/en-attente-de-reponse.md) § 7), plus les liens `claude.ai/code/session_…`. En cas de refus, l'erreur donne le **chemin du champ** (ex. `sessions[2].summary`), jamais sa valeur.
+- **Données personnelles** (décision de Gabin du 27/11/2026, revue de sécurité de homelab-config#119, point 5) : le script refuse aussi les adresses e-mail et les numéros de téléphone (formats français, `+33` ou `0033`, et internationaux en `+`). Avant d'écrire, le pilote les remplace par « [retiré] ». Ce filtre ne fait pas partie de `looksLikeSecret` ; le Worker l'applique aussi en seconde ligne (section suivante).
+- **`costUsd`** : recopié depuis `external_metadata.usage.cost_usd` de `get_session` (champ observé le 27/11/2026, voir [`conception-donnees-reelles.md`](conception-donnees-reelles.md) § 6), omis s'il manque. Non affiché en V1 (D7).
+- **Pas encore de `questions[]`** : la lecture des blocs `decision` par le pilote viendra dans une autre PR de homelab-config. D'ici là, les décisions viennent seulement des issues et des PR (lues par le Worker) et des livrables de l'instantané (`deliverables[]`).
+
+## Données personnelles : ce que le Worker retire
+
+Pas d'adresse e-mail ni de numéro de téléphone dans l'instantané (décision de Gabin du 27/11/2026, revue de sécurité de homelab-config#119, point 5). Le pilote les remplace par « [retiré] » avant d'écrire ; le Worker applique le même filtre **en seconde ligne**, avec `redactPersonalData` (`src/data/personalData.ts`) :
+
+- `GET /api/sessions` : toutes les chaînes de l'instantané (`title`, `line`, `summary`, `events[].title`, `questions[]`…), jamais les clés ;
+- `GET /api/decisions` : toutes les chaînes des décisions, qu'elles viennent de l'instantané ou des blocs `decision` des issues et des PR (qui, eux, ne passent jamais par le pilote).
+
+Ce qui est retiré. La recherche se fait sur un texte préparé caractère par caractère : normalisation Unicode NFKC, tirets Unicode (`‐`, `–`, `−`…) ramenés à `-`, toute espace ramenée à une espace simple, caractères invisibles (espace de largeur nulle, trait d'union conditionnel) retirés. Seules les plages trouvées sont remplacées : le reste du texte garde sa forme d'origine.
+
+- adresses e-mail, accents et noms de domaine internationalisés compris (`hélène.dupont@example.fr`, `jose@café.fr`). L'adresse SSH d'un dépôt (`git@github.com:owner/repo`) passe ; `react@18.3.1` et `user@localhost` ne sont pas des adresses ;
+- numéros français à dix chiffres : séparés par une ou deux espaces, ou par le même signe partout (`.`, `,`, `/`, `-` ou rien) : `06 12 34 56 78`, `06.12.34.56.78`, `06/12/34/56/78`, `0612345678`. Une lettre peut précéder (`Tel0612345678`, `Marie-06 12…`) ;
+- `0033` ou `00 33` suivi d'un numéro français, avec `(0)` facultatif ;
+- numéros internationaux en `+` (dont `+33`, `+(33)`, `+ 33`) : 9 à 15 chiffres, séparés par des espaces, points, tirets, barres ou parenthèses.
+
+Ce qui passe (tests dédiés) : dates (`02-12-2026`, `02/12/2026`, ISO 8601), numéros d'issue et de PR (`#66`), identifiants de session et d'ordre, SHA de commit, numéros de lancement, versions (`v1.0612345678`), adresses IP, montants et pourcentages (`+12 345 678 €`, `+33 6 12 34 56 78€`, `+15 %`) et grands nombres en groupes de milliers (`+15 000 000 tokens`). Écart assumé : un numéro écrit en groupes de trois (`+33 612 345 678`) passe.
+
+Le Worker **remplace** au lieu de refuser : une session ou une décision reste lisible, seule la donnée est masquée. Le journal du Worker compte les champs modifiés, sans jamais recopier la valeur. C'est un garde-fou, pas une garantie : une adresse écrite en toutes lettres passe.
 
 ## Réponse de `GET /api/sessions`
 

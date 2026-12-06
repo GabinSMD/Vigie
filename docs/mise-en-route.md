@@ -22,7 +22,7 @@ Pour voir ce qu'il va faire sans rien toucher : `npm run mise-en-route -- --dry-
 
 Le script s'arrête proprement en cas de problème. Relance-le : les étapes déjà faites sont sautées (l'état est gardé dans `.vigie-setup/`, ignoré par git, droits 0600, supprimé à la fin). Pour refaire une étape précise : `npm run mise-en-route -- --from <étape>` (`--help` donne la liste : `questions`, `github-app`, `cle`, `installations`, `cloudflare`, `access`, `ordres`, `deploiement`, `secrets`, `verification`, `nettoyage`).
 
-**Vigie déjà en place (avant la file des ordres)** : lance seulement `npm run mise-en-route -- --from ordres`. Le script crée la base D1 et ses tables, le jeton de service du pilote, renseigne `worker/wrangler.toml` (identifiant de la base, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ACCESS_ALLOWED_EMAIL`, `ACCESS_PILOT_CLIENT_ID`), règle le cookie d'Access en `SameSite=Lax`, redéploie, pose `PILOT_TOKEN` (les secrets GitHub déjà posés ne sont pas touchés), vérifie Access et t'affiche une fois les identifiants du pilote. **À faire avant tout autre déploiement** : tant que `database_id` vaut `00000000-…`, `wrangler deploy` refuse la configuration.
+**Vigie déjà en place (avant la file des ordres)** : lance seulement `npm run mise-en-route -- --from ordres`. Le script crée la base D1 et ses tables, le jeton de service du pilote, renseigne `worker/wrangler.toml` (identifiant de la base, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ACCESS_PILOT_CLIENT_ID` ; il en retire `ACCESS_ALLOWED_EMAIL` si une version antérieure l'y avait écrite), règle le cookie d'Access en `SameSite=Lax`, redéploie, pose `PILOT_TOKEN` et `ACCESS_ALLOWED_EMAIL` en secrets (les secrets GitHub déjà posés ne sont pas touchés), vérifie Access et t'affiche une fois les identifiants du pilote. **À faire avant tout autre déploiement** : tant que `database_id` vaut `00000000-…`, `wrangler deploy` refuse la configuration.
 
 ## 2. Ce que tu fais à la main pendant le script
 
@@ -41,7 +41,11 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
    Pour une organisation, un propriétaire doit approuver l'installation. Le script attend les trois installations, puis compare les dépôts autorisés avec `config/projets.json` : s'il en manque un ou s'il y en a un de trop, il te donne le lien de la page de réglage et vérifie de nouveau.
 4. **Te connecter à Cloudflare** : si `wrangler` n'est pas connecté, le navigateur s'ouvre pour `wrangler login`. Si tu as plusieurs comptes Cloudflare, choisis celui qui porte ta zone.
 5. **Créer un jeton API Cloudflare pour Access** (voir ci-dessous) et le coller quand le script le demande. Il ne s'affiche pas, n'est jamais écrit sur le disque et sert à l'application Access, au jeton de service du pilote et à la lecture du domaine de ton équipe Access.
-6. **À la fin**, tape `afficher` pour voir une seule fois les identifiants du pilote (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`, `VIGIE_PILOT_TOKEN`) et pose-les dans les secrets de l'environnement du pilote (voir [`api-ordres.md`](./api-ordres.md)) ; ils ne seront plus lisibles ensuite. Puis, si tu veux garder la clé privée de l'App, tape `afficher` pour la voir une seule fois et range-la dans ton gestionnaire de mots de passe. Sinon, rien à faire : tu pourras en générer une nouvelle sur la page de l'App.
+6. **À la fin**, tape `afficher` pour voir une seule fois les identifiants du pilote (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`, `VIGIE_PILOT_TOKEN`) et pose-les dans les secrets de l'environnement du pilote (voir [`api-ordres.md`](./api-ordres.md)) ; ils ne seront plus lisibles ensuite. Entrée seule ne passe pas cette question : pour y renoncer, il faut taper `jeter`. Sans terminal interactif, le script les garde dans `.vigie-setup/pilote.json` (droits 0600) et te demande de relancer `npm run mise-en-route -- --from nettoyage` pour les afficher.
+
+   **Identifiants du pilote perdus ?**
+   - `VIGIE_PILOT_TOKEN` : `npm run mise-en-route -- --from secrets` en pose un nouveau ; les secrets GitHub déjà posés sont gardés, même si leur valeur n'est plus sur ton Mac. Le nouveau jeton s'affiche au nettoyage ; remplace-le dans les secrets du pilote.
+   - `CF_ACCESS_CLIENT_SECRET` : Cloudflare ne le rend qu'à la création. Supprime le jeton de service « Vigie pilote » (Zero Trust → Access → Service Auth), puis `npm run mise-en-route -- --from ordres` : il recrée le jeton, sa règle sur l'application, un nouveau `PILOT_TOKEN`, et t'affiche les trois valeurs ensemble. Puis, si tu veux garder la clé privée de l'App, tape `afficher` pour la voir une seule fois et range-la dans ton gestionnaire de mots de passe. Sinon, rien à faire : tu pourras en générer une nouvelle sur la page de l'App.
 
 ### Créer le jeton API Cloudflare (Access)
 
@@ -64,9 +68,9 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
 4. **Installations.** Ouvre `https://github.com/apps/<nom>/installations/new`, interroge `GET /app/installations` (JWT de l'App) jusqu'à trouver les trois comptes, liste les dépôts de chaque installation (`GET /installation/repositories`) et les compare à `config/projets.json`. Construit `GITHUB_INSTALLATIONS`.
 5. **Cloudflare.** `wrangler whoami` (sinon `wrangler login`), création de l'espace KV `VIGIE_SNAPSHOT` s'il n'existe pas, puis modification ciblée de `worker/wrangler.toml` : l'identifiant du KV et le domaine, rien d'autre.
 6. **Cloudflare Access**, par l'API et ton jeton : crée (ou met à jour) une application *self-hosted* sur `vigie.<ton-domaine>` avec une seule politique *Allow* limitée à ton adresse (plus, si elle existe déjà, la règle du pilote posée à l'étape suivante), et le cookie d'Access en `SameSite=Lax` : il n'accompagne pas les requêtes venues d'un autre site.
-7. **File des ordres** : crée la base D1 `vigie` si elle n'existe pas (`wrangler d1 create vigie`), écrit son identifiant dans `worker/wrangler.toml`, applique les migrations (`wrangler d1 migrations apply vigie --remote` : tables `ordres` et `journal`, voir `worker/migrations/`). Crée le jeton de service Access « Vigie pilote » (valable un an) et ajoute à l'application une règle *Service Auth* pour lui seul. Écrit dans `[vars]` : `ACCESS_TEAM_DOMAIN` (domaine de ton équipe) et `ACCESS_AUD` (audience de l'application), avec lesquels le Worker vérifie l'en-tête signé d'Access sur `/api/ordres` ; `ACCESS_ALLOWED_EMAIL` (ta seule adresse, D2 : toute autre reçoit 403, même si la politique Access était élargie) ; `ACCESS_PILOT_CLIENT_ID` (seul ce jeton de service ouvre les routes du pilote). Tant que l'une manque ou reste factice, `/api/ordres` répond 401 ou 403.
+7. **File des ordres** : crée la base D1 `vigie` si elle n'existe pas (`wrangler d1 create vigie`), écrit son identifiant dans `worker/wrangler.toml`, applique les migrations (`wrangler d1 migrations apply vigie --remote` : tables `ordres` et `journal`, voir `worker/migrations/`). Crée le jeton de service Access « Vigie pilote » (valable un an) et ajoute à l'application une règle *Service Auth* pour lui seul. Écrit dans `[vars]` : `ACCESS_TEAM_DOMAIN` (domaine de ton équipe) et `ACCESS_AUD` (audience de l'application), avec lesquels le Worker vérifie l'en-tête signé d'Access sur `/api/ordres` ; `ACCESS_PILOT_CLIENT_ID` (seul ce jeton de service ouvre les routes du pilote). Ton adresse n'y est pas écrite (voir l'étape 9) ; une ligne `ACCESS_ALLOWED_EMAIL` laissée par une version antérieure est retirée. Tant qu'une variable manque ou reste factice, `/api/ordres` répond 401 ou 403.
 8. **Build et déploiement** : `npm run build` avec `VITE_API_URL=/`, puis `npx wrangler deploy`. Le script refuse de déployer si l'étape Access n'est pas faite.
-9. **Secrets** : `wrangler secret put` pour `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_INSTALLATIONS` et `PILOT_TOKEN` (32 octets aléatoires générés par le script), valeurs passées par l'entrée standard (jamais en argument de commande, jamais affichées).
+9. **Secrets** : `wrangler secret put` pour `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY`, `GITHUB_INSTALLATIONS`, `ACCESS_ALLOWED_EMAIL` (ta seule adresse, en minuscules, D2 : toute autre reçoit 403, même si la politique Access était élargie ; secret plutôt que variable pour qu'elle ne soit pas publiée dans le dépôt, et reposée à chaque passage pour suivre un changement d'adresse) et `PILOT_TOKEN` (32 octets aléatoires générés par le script), valeurs passées par l'entrée standard (jamais en argument de commande, jamais affichées).
 10. **Vérification** : appelle `https://vigie.<ton-domaine>/api/projets` sans être connecté. Access doit bloquer (redirection vers la page de connexion, ou 401/403). Sinon, le script le dit en rouge, te dit comment couper l'accès, et s'arrête.
 11. **Nettoyage** : propose d'afficher une fois les identifiants du pilote, supprime les fichiers `.pem` et l'état local, rappelle de révoquer le jeton Cloudflare, et affiche ce qui reste à faire.
 
@@ -85,10 +89,11 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
 
 - **Instantané du pilote** : le pilote écrit l'instantané dans la clé KV `snapshot` au format de [`instantane-sessions.md`](./instantane-sessions.md), à chaque passage (D6), même quand il n'a rien d'autre à faire.
   - **Où vit le pilote** : une tâche programmée horaire (« Pilote des sessions cloud ») réveille une session Claude qui tourne sur penny. Ses consignes et ses scripts sont versionnés dans le dépôt `GabinSMD/homelab-config`, dossier `pilote-cloud/`, puis recopiés dans `/mnt/ssd/claude-work/pilote-cloud/` sur penny (voir le README de ce dossier).
-  - **Comment il écrit** : il construit le JSON à partir de `list_sessions`, puis lance `pilote-cloud/instantane.sh`, qui vérifie le format, refuse tout ce qui ressemble à un secret et écrit la clé avec l'API Cloudflare (travail suivi dans `GabinSMD/homelab-config#117`).
+  - **Comment il écrit** : il construit le JSON à partir de `list_sessions`, puis lance `pilote-cloud/instantane.sh`, qui vérifie le format, refuse tout ce qui ressemble à un secret et écrit la clé avec l'API Cloudflare (travail suivi dans `GabinSMD/homelab-config#117`). Règles appliquées : [`instantane-sessions.md`](./instantane-sessions.md#ce-que-le-pilote-garantit).
+  - **Quand l'étape s'active** : seulement une fois homelab-config#117 arrivé sur `main` de homelab-config **par Forgejo** (la fusion GitHub a été effacée par le miroir ; le travail attend sur `feat/117-pilote-instantane-forgejo`, voir homelab-config#125). D'ici là, le pilote n'écrit rien, même avec le jeton posé.
   - **Ce que tu dois poser sur penny** : un jeton d'API Cloudflare avec la permission « Workers KV Storage : Edit » dans `/mnt/ssd/claude-work/pilote-cloud/cloudflare-kv.token` (`chmod 600`, copie dans Vaultwarden), et l'identifiant de ton compte Cloudflare dans `/mnt/ssd/claude-work/pilote-cloud/cloudflare-account.id`. Cloudflare ne permet pas de limiter ce jeton à un seul espace KV : il peut écrire dans tous les KV du compte. Tant que ces fichiers manquent, le pilote saute l'étape sans rien signaler, et l'app dit « Le pilote n'a pas encore écrit d'instantané ».
 
-    **Le plus simple** : depuis ton Mac, à la racine du dépôt (avec `ssh penny` qui marche) :
+    **Le plus simple** : le script `npm run jeton-pilote` (#34), depuis ton Mac, à la racine du dépôt (avec `ssh penny` qui marche) :
 
     ```sh
     npm run jeton-pilote               # ou --dry-run pour voir ce qu'il ferait, --hote <alias> si penny a un autre nom
@@ -97,6 +102,20 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
     Le script relève l'adresse publique de penny, te guide pour créer le jeton dans Cloudflare (permission **Compte → Workers KV Storage → Modifier**, rien d'autre, limité au compte de Vigie, **filtrage IP sur penny**), te demande de le coller sans l'afficher, le vérifie avec l'API Cloudflare (`/user/tokens/verify`, compte, accès au KV de `worker/wrangler.toml`), pose les deux fichiers sur penny, fait un essai bout en bout depuis penny (écrit, relit et supprime la clé `vigie-test-jeton`, jamais `snapshot`), puis propose de ranger le jeton dans Vaultwarden avec `vw.sh ecrire` sur penny (élément « Cloudflare — jeton KV du pilote Vigie », collection « Homelab — infra » du compte machine ; à défaut, `bw` s'il est déverrouillé). Le jeton ne passe que par l'entrée standard de `ssh` ou par le fichier posé : jamais sur le disque du Mac, jamais à l'écran, jamais en argument d'une commande.
 
     Si `penny` n'est pas un alias ssh de ton Mac, donne l'adresse : `npm run jeton-pilote -- --hote root@<adresse Tailscale de penny>`. Les commandes de cette section marchent aussi dans fish : ce qui est entre apostrophes est exécuté par le shell de penny.
+
+    **Dossier du pilote à root** (le pilote tourne en root et `/mnt/ssd/claude-work` est en `root:root 0700`) : l'écriture échoue avec `Permission denied`. Relance avec `--sudo` :
+
+    ```sh
+    npm run jeton-pilote -- --sudo     # ou --sudo --dry-run pour voir ce qu'il ferait
+    ```
+
+    Le script te demande alors le mot de passe sudo de penny, sans l'afficher, et le vérifie avant toute écriture.
+    - **Transmission** : le mot de passe passe, comme le jeton, par l'entrée standard de `ssh`, jamais en argument. Il est renvoyé ainsi à chaque commande lancée en root : lecture, écriture, test.
+    - **Fichiers** : les fichiers posés sont en `root:root 0600`, et le script le vérifie.
+    - **Refus** : si sudo refuse, tout s'arrête avant que le jeton soit lu, avec le message de sudo.
+    - **Coffre** : `vw.sh` tourne toujours avec ton utilisateur et reçoit le jeton par l'entrée standard.
+
+    Ça marche aussi si ton shell de connexion sur penny est fish.
 
     Dans le filtrage IP, mets l'IPv4 publique de chez toi **et**, si ton réseau a de l'IPv6, son préfixe `/64` (le script les affiche) : sinon les appels qui partent en IPv6, ceux du pilote compris, sont refusés (erreur 9109). Jamais l'adresse Tailscale (`100.x.x.x`) : Cloudflare ne la voit pas.
 
@@ -119,9 +138,9 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
     vw.sh ecrire "Cloudflare — jeton KV du pilote Vigie" pilote-vigie "$t" https://dash.cloudflare.com/profile/api-tokens'
     ```
 
-    Une erreur `Failed to link @bitwarden/cli: EEXIST` vient du cache de `bunx` et passe en relançant. Pour le ranger à la main depuis ton Mac, copie-le sans l'afficher : `ssh penny cat /mnt/ssd/claude-work/pilote-cloud/cloudflare-kv.token | tr -d '\n' | pbcopy`.
+    Une erreur `Failed to link @bitwarden/cli: EEXIST` vient du cache de `bunx` et passe en relançant. Pour le ranger à la main depuis ton Mac, copie-le sans l'afficher : `ssh penny cat /mnt/ssd/claude-work/pilote-cloud/cloudflare-kv.token | tr -d '\n' | pbcopy`. Si le dossier est à root, cette commande ne marche pas (le fichier n'est lisible que par root) : copie le jeton au moment où tu le crées dans Cloudflare.
 
-    **Révoquer**, plus tard et seulement si besoin (fuite, penny remplacé, arrêt de Vigie) : Cloudflare → *Jetons API* → le jeton → *Supprimer*, puis `rm` du fichier sur penny.
+    **Révoquer**, plus tard et seulement si besoin (fuite, penny remplacé, arrêt de Vigie) : Cloudflare → *Jetons API* → le jeton → *Supprimer*, puis `rm` du fichier sur penny (`sudo rm` si le dossier est à root).
   - **Vérifier** : après le passage suivant (de 8 h 13 à 21 h 13, heure de Paris), `https://vigie.<ton-domaine>/api/sessions` renvoie un `snapshotAt` récent.
 
   Pour tester l'écran sans le pilote, tu peux écrire un instantané vide à la main :
@@ -130,11 +149,11 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
   cd worker
   npx wrangler kv key put --binding VIGIE_SNAPSHOT --remote snapshot '{"version":1,"generatedAt":"2026-11-24T14:02:00Z","sessions":[]}'
   ```
-- **Le pilote et les ordres** : le pilote lit les ordres `en_attente` à chaque passage, les marque `pris`, transmet la réponse, puis `fait` ou `refuse`. L'API, son authentification (jeton de service Access + `PILOT_TOKEN`) et ce qu'il doit poser dans ses secrets sont décrits dans [`api-ordres.md`](./api-ordres.md). L'exécution elle-même se code dans le dépôt du pilote. Tant que le pilote ne lit pas la file, tes réponses expirent (« Pas partie ») : rien n'est perdu, tu peux les renvoyer.
+- **Le pilote et les ordres** : le pilote lit les ordres `en_attente` à chaque passage, les marque `pris`, transmet la réponse, puis `fait` ou `refuse`. L'API, son authentification (jeton de service Access + `PILOT_TOKEN`) et ce qu'il doit poser dans ses secrets sont décrits dans [`api-ordres.md`](./api-ordres.md). L'exécution elle-même se code dans le dépôt du pilote. Tant que le pilote ne lit pas la file, tes réponses expirent au bout de 3 h (D10 ; la nuit, à 9 h) et affichent « Pas partie » : rien n'est perdu, tu peux les renvoyer.
 - **Répondre en une minute** : le relais (`scripts/relais-ordres.mjs`, lancé chaque minute par un minuteur de penny, sans session Claude) transmet les réponses destinées à une session sans attendre le passage horaire. Installation : [`relais-ordres.md`](./relais-ordres.md).
 - **Nouvelle migration** (fichier ajouté dans `worker/migrations/`) : `cd worker && npx wrangler d1 migrations apply vigie --remote`, avant le déploiement.
 - **Redéployer après une modification** : `npm run build` avec `VITE_API_URL=/`, puis `cd worker && npx wrangler deploy` (ou `npm run mise-en-route -- --from deploiement`, qui garde l'ordre et la vérification).
-- `worker/wrangler.toml` contient maintenant ton domaine, l'identifiant du KV, celui de la base D1, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, `ACCESS_ALLOWED_EMAIL` et `ACCESS_PILOT_CLIENT_ID` : ce ne sont pas des secrets, tu peux les committer (ton adresse sera alors visible dans le dépôt ; si tu préfères, pose `ACCESS_ALLOWED_EMAIL` en secret avec `npx wrangler secret put ACCESS_ALLOWED_EMAIL` et retire la ligne de `[vars]`).
+- `worker/wrangler.toml` contient maintenant ton domaine, l'identifiant du KV, celui de la base D1, `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD` et `ACCESS_PILOT_CLIENT_ID` : ce ne sont pas des secrets, tu peux les committer. Ton adresse n'y est pas : `ACCESS_ALLOWED_EMAIL` est un secret Wrangler. N'ajoute pas de ligne `ACCESS_ALLOWED_EMAIL` dans `[vars]` : un même nom ne peut pas être à la fois variable et secret, le déploiement échouerait (la mise en route la retire, et l'étape `secrets` s'arrête tant qu'elle est là).
 
 ## En local, sans rien déployer
 
@@ -204,7 +223,7 @@ Puis dans Cloudflare → *Zero Trust* :
 
 1. *Access* → *Service Auth* → *Service Tokens* → **Create Service Token**, nom `Vigie pilote`, durée 1 an. Note le *Client ID* et le *Client Secret* (affiché une seule fois) pour les secrets du pilote.
 2. *Access* → *Applications* → Vigie → *Policies* → **Add a policy** : action **Service Auth**, règle *Service Token* = `Vigie pilote`. Rien d'autre.
-3. Dans `worker/wrangler.toml`, section `[vars]` : `ACCESS_TEAM_DOMAIN` = le domaine de ton équipe (*Settings* → *Custom Pages* ou *General* : `<équipe>.cloudflareaccess.com`), `ACCESS_AUD` = l'*Application Audience (AUD) Tag* de l'application Vigie (onglet *Overview*), `ACCESS_ALLOWED_EMAIL` = ta seule adresse, `ACCESS_PILOT_CLIENT_ID` = le *Client ID* du jeton « Vigie pilote ».
+3. Dans `worker/wrangler.toml`, section `[vars]` : `ACCESS_TEAM_DOMAIN` = le domaine de ton équipe (*Settings* → *Custom Pages* ou *General* : `<équipe>.cloudflareaccess.com`), `ACCESS_AUD` = l'*Application Audience (AUD) Tag* de l'application Vigie (onglet *Overview*), `ACCESS_PILOT_CLIENT_ID` = le *Client ID* du jeton « Vigie pilote ». Ton adresse (`ACCESS_ALLOWED_EMAIL`) n'y va pas : c'est un secret, posé en A7.
 
 ### A6. Construire l'app et déployer le Worker
 
@@ -222,6 +241,7 @@ Toujours dans `worker/`. Wrangler demande la valeur au clavier (ou lis-la depuis
 npx wrangler secret put GITHUB_APP_ID
 npx wrangler secret put GITHUB_APP_PRIVATE_KEY < ../vigie-pkcs8.pem
 npx wrangler secret put GITHUB_INSTALLATIONS
+npx wrangler secret put ACCESS_ALLOWED_EMAIL   # ta seule adresse, en minuscules (D2)
 openssl rand -base64 32                  # génère la valeur de PILOT_TOKEN : range-la aussi pour le pilote
 npx wrangler secret put PILOT_TOKEN      # colle-la
 ```

@@ -175,7 +175,7 @@ export interface Ordre {
   createdAt: string;
   /** ISO 8601 UTC (D10). */
   expiresAt: string;
-  /** Identité vérifiée par Cloudflare Access (adresse e-mail). */
+  /** Qui a répondu : l'étiquette fixe `gabin` (seule l'adresse autorisée peut répondre ; elle reste dans le journal). */
   by: string;
   projectId: string;
   decisionId: string;
@@ -222,4 +222,6 @@ export type OrdreUpdate = { status: 'pris' } | { status: 'fait'; result: string 
 export interface ApiError {
   error: string;
   message?: string;
+  /** 409 de `POST /api/ordres` : la réponse déjà prise (`pris`) ou transmise (`fait`) qui bloque le nouvel envoi. */
+  answer?: DecisionAnswer;
 }

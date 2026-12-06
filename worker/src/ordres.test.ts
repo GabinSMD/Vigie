@@ -1,9 +1,9 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { DecisionsResponse, Ordre, OrdreResponse, OrdresResponse } from '../../src/data/api';
+import type { Decision, DecisionsResponse, Ordre, OrdreResponse, OrdresResponse } from '../../src/data/api';
 import { SECRET_WARNING, orderExpiresAt } from '../../src/data/ordre';
 import { CERTS_FORCE_MIN_MS, resetAccessCache, teamIssuer, verifyAccess } from './access';
-import { handle, type Deps, type Env } from './index';
-import { ABANDONED_REASON, TAKEN_TTL_MS, newOrdreId } from './ordres';
+import { configured, handle, type Deps, type Env } from './index';
+import { ABANDONED_REASON, ANSWER_BATCH, MESSAGES, TAKEN_TTL_MS, attachAnswers, newOrdreId } from './ordres';
 import { AUD, CERTS_URL, TEAM, claims, makeTeam, type TestTeam } from './test/access';
 import { fakeD1 } from './test/d1';
 
@@ -258,6 +258,8 @@ describe('POST et PATCH /api/ordres : requêtes intersites (CSRF) et rôles', ()
     const ctx = setup();
     const response = await asUser(ctx, answer('1039-critere-reprise', 'trois-verts'), { email: 'intrus@example.com' });
     expect(response.status).toBe(403);
+    // Message propre à l'adresse, pas celui du jeton de service.
+    expect(await response.json()).toEqual({ error: 'forbidden', message: MESSAGES.adresse_non_autorisee });
     expect(ctx.count('ordres')).toBe(0);
     expect(ctx.count('journal')).toBe(0);
     // Pas de comparaison par suffixe ni par inclusion.
@@ -266,8 +268,8 @@ describe('POST et PATCH /api/ordres : requêtes intersites (CSRF) et rôles', ()
     expect(ctx.count('ordres')).toBe(0);
   });
 
-  it('ACCESS_ALLOWED_EMAIL absente : 401 access_not_configured', async () => {
-    for (const ACCESS_ALLOWED_EMAIL of [undefined, '  ']) {
+  it('ACCESS_ALLOWED_EMAIL absente ou factice : 401 access_not_configured', async () => {
+    for (const ACCESS_ALLOWED_EMAIL of [undefined, '  ', 'a-remplacer@example.org', ' A-Remplacer@example.org ']) {
       const ctx = setup({ ACCESS_ALLOWED_EMAIL });
       const response = await asUser(ctx, answer('1039-critere-reprise', 'trois-verts'));
       expect(response.status).toBe(401);
@@ -291,10 +293,20 @@ describe('POST et PATCH /api/ordres : requêtes intersites (CSRF) et rôles', ()
     const jwt = await team.sign(claims(NOW.getTime(), { common_name: 'autre-client.access' }));
     const headers = { 'Cf-Access-Jwt-Assertion': jwt, Authorization: `Bearer ${PILOT_TOKEN}` };
     expect((await handle(new Request(url('/api/ordres'), { headers }), ctx.env, ctx.deps)).status).toBe(403);
-    const ctx2 = setup({ ACCESS_PILOT_CLIENT_ID: undefined });
-    const response = await asPilot(ctx2, 'GET', '/api/ordres');
-    expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({ error: 'access_not_configured' });
+    for (const ACCESS_PILOT_CLIENT_ID of [undefined, 'a-remplacer.access']) {
+      const ctx2 = setup({ ACCESS_PILOT_CLIENT_ID });
+      const response = await asPilot(ctx2, 'GET', '/api/ordres');
+      expect(response.status).toBe(401);
+      expect(await response.json()).toMatchObject({ error: 'access_not_configured' });
+    }
+  });
+
+  it('configured : écarte les valeurs absentes, vides ou factices, garde les vraies', () => {
+    for (const value of [undefined, '', '  ', 'a-remplacer', 'a-remplacer.access', 'a-remplacer@example.org', 'A-REMPLACER.cloudflareaccess.com']) {
+      expect(configured(value)).toBeNull();
+    }
+    expect(configured(' abc123.access ')).toBe('abc123.access');
+    expect(configured('a-remplacerx@example.org')).toBe('a-remplacerx@example.org');
   });
 });
 
@@ -363,7 +375,7 @@ describe('POST /api/ordres : écriture', () => {
       type: 'repondre',
       createdAt: '2026-11-26T13:05:00.000Z',
       expiresAt: '2026-11-26T16:05:00.000Z',
-      by: 'gabin@example.org',
+      by: 'gabin',
       projectId: 'vigie',
       decisionId: '1039-critere-reprise',
       question: 'Quel critère pour reprendre les mises en production sur staging ?',
@@ -377,8 +389,10 @@ describe('POST /api/ordres : écriture', () => {
     expect(ctx.journal()).toEqual([
       expect.objectContaining({ who: 'gabin@example.org', action: 'creer', ordre_id: ordre.id, decision_id: '1039-critere-reprise', option_id: 'trois-verts', result: 'en_attente' }),
     ]);
-    // Le journal ne recopie jamais le texte.
+    // Le journal ne recopie jamais le texte ; l'adresse n'y est que dans `who`, jamais dans l'ordre.
     expect(JSON.stringify(ctx.journal())).not.toContain('repasse');
+    expect(JSON.stringify(ordre)).not.toContain('@');
+    expect(ctx.sqlite.prepare('SELECT by FROM ordres').all()).toEqual([{ by: 'gabin' }]);
   });
 
   it('accepte un oui/non sans texte, et la réponse à un livrable', async () => {
@@ -409,8 +423,31 @@ describe('POST /api/ordres : écriture', () => {
     expect((await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'pris' })).status).toBe(200);
     const response = await asUser(ctx, answer('1039-critere-reprise', 'taux'));
     expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ error: 'deja_transmise', message: expect.stringContaining('Déjà transmise') });
+    // La réponse prise est renvoyée : la carte l'affiche « Envoyée », non modifiable, au lieu de « Refusée ».
+    expect(await response.json()).toMatchObject({
+      error: 'deja_transmise',
+      message: expect.stringContaining('Déjà transmise'),
+      answer: { id: ordre.id, status: 'pris', optionId: 'trois-verts', expiresAt: ordre.expiresAt },
+    });
     expect(ctx.count('ordres')).toBe(1);
+  });
+
+  it('409 avec la réponse prise si le pilote la prend entre la lecture et l\'écriture', async () => {
+    const ctx = setup();
+    const ordre = await created(await asUser(ctx, answer('1039-critere-reprise', 'trois-verts')));
+    const db = ctx.env.VIGIE_DB!;
+    ctx.env.VIGIE_DB = {
+      prepare: (sql: string) => db.prepare(sql),
+      batch: async (statements: D1PreparedStatement[]) => {
+        ctx.sqlite.exec(`UPDATE ordres SET status = 'pris', taken_at = '${NOW.toISOString()}' WHERE status = 'en_attente'`);
+        return db.batch(statements);
+      },
+    } as unknown as D1Database;
+    const response = await asUser(ctx, answer('1039-critere-reprise', 'taux'));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error: 'deja_transmise', answer: { id: ordre.id, status: 'pris', optionId: 'trois-verts' } });
+    expect(ctx.count('ordres')).toBe(1);
+    expect(ctx.count('journal')).toBe(1);
   });
 
   it('409 « Déjà répondue » après `fait`, sauf pour une action (« Pas encore » ne clôt pas)', async () => {
@@ -420,7 +457,12 @@ describe('POST /api/ordres : écriture', () => {
       await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'pris' });
       await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'fait', result: 'Transmis à la session' });
     }
-    expect((await asUser(ctx, answer('1039-critere-reprise', 'taux'))).status).toBe(409);
+    const response = await asUser(ctx, answer('1039-critere-reprise', 'taux'));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({
+      error: 'deja_repondue',
+      answer: { status: 'fait', optionId: 'trois-verts', result: 'Transmis à la session' },
+    });
     await created(await asUser(ctx, answer('test-android', 'fait')));
   });
 
@@ -461,6 +503,8 @@ describe('ordres côté pilote', () => {
     expect(ok.status).toBe(200);
     const body = (await ok.json()) as OrdresResponse;
     expect(body.ordres.map((o) => [o.decisionId, o.status, o.text])).toEqual([['1039-critere-reprise', 'en_attente', undefined]]);
+    // L'adresse de Gabin ne circule pas jusqu'au pilote.
+    expect(JSON.stringify(body)).not.toContain('gabin@example.org');
     expect(ctx.logs.join('\n')).not.toContain(PILOT_TOKEN);
   });
 
@@ -530,6 +574,54 @@ describe('ordres côté pilote', () => {
   it('405 pour une autre méthode', async () => {
     const ctx = setup();
     expect((await handle(new Request(url('/api/ordres'), { method: 'DELETE' }), ctx.env, ctx.deps)).status).toBe(405);
+  });
+});
+
+describe('attachAnswers : seulement les ordres des décisions servies', () => {
+  const decisionOf = (projectId: string, id: string) => ({ projectId, id }) as Decision;
+  function insert(sqlite: ReturnType<typeof fakeD1>['sqlite'], projectId: string, decisionId: string, createdAt: string, optionId: string) {
+    sqlite
+      .prepare(
+        `INSERT INTO ordres (id, type, created_at, expires_at, by, project_id, decision_id, question, target, option_id, option_label, status)
+         VALUES (?, 'repondre', ?, '2099-01-01T00:00:00.000Z', 'gabin@example.org', ?, ?, 'Q', '{"kind":"issue","number":1}', ?, ?, 'fait')`,
+      )
+      .run(newOrdreId(new Date(createdAt)), createdAt, projectId, decisionId, optionId, optionId);
+  }
+
+  it('dernier ordre de chaque décision, par paquets sous la limite de 100 paramètres de D1, en un seul lot', async () => {
+    const { d1, sqlite } = fakeD1();
+    const ids = Array.from({ length: ANSWER_BATCH * 2 + 5 }, (_, i) => `decision-${i}`);
+    for (const id of ids) {
+      insert(sqlite, 'vigie', id, '2026-11-26T10:00:00.000Z', 'ancien');
+      insert(sqlite, 'vigie', id, '2026-11-26T11:00:00.000Z', 'recent');
+    }
+    insert(sqlite, 'vigie', 'decision-close', '2026-11-26T12:00:00.000Z', 'hors-liste');
+    insert(sqlite, 'autre', 'decision-0', '2026-11-26T12:00:00.000Z', 'autre-projet');
+
+    const bound: number[] = [];
+    let batches = 0;
+    const spy = {
+      prepare: (sql: string) => {
+        const statement = d1.prepare(sql);
+        return { bind: (...values: unknown[]) => (bound.push(values.length), statement.bind(...values)) };
+      },
+      batch: (statements: D1PreparedStatement[]) => (batches++, d1.batch(statements)),
+    } as unknown as D1Database;
+
+    const decisions = [...ids.map((id) => decisionOf('vigie', id)), decisionOf('treizero', 'sans-ordre')];
+    const out = await attachAnswers(spy, decisions, new Date('2026-11-27T00:00:00Z'));
+
+    expect(out.slice(0, ids.length).every((d) => d.answer?.optionId === 'recent')).toBe(true);
+    expect(out.at(-1)!.answer).toBeUndefined();
+    // 3 paquets pour « vigie » (90 + 90 + 5) et 1 pour « treizero », chacun ≤ 100 paramètres, en un seul aller-retour.
+    expect(bound).toEqual([ANSWER_BATCH + 1, ANSWER_BATCH + 1, 6, 2]);
+    expect(Math.max(...bound)).toBeLessThanOrEqual(100);
+    expect(batches).toBe(1);
+  });
+
+  it('ne lit pas la base sans décision', async () => {
+    const broken = { prepare: () => { throw new Error('lu'); }, batch: () => { throw new Error('lu'); } } as unknown as D1Database;
+    expect(await attachAnswers(broken, [], new Date())).toEqual([]);
   });
 });
 

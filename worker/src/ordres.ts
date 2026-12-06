@@ -34,14 +34,15 @@ export class OrdreError extends Error {
   }
 }
 
-const fail = (status: number, error: string, message?: string): never => {
-  throw new OrdreError(status, { error, ...(message ? { message } : {}) });
+const fail = (status: number, error: string, message?: string, extra: Partial<ApiError> = {}): never => {
+  throw new OrdreError(status, { error, ...(message ? { message } : {}), ...extra });
 };
 
 /** Messages affichés sur la carte (§ 3.3), en tutoiement. */
 export const MESSAGES = {
   unauthorized: 'Ta connexion a expiré : recharge la page pour te reconnecter.',
   forbidden: 'Seule ta connexion personnelle peut répondre à une décision.',
+  adresse_non_autorisee: "Cette adresse n'est pas autorisée à répondre : connecte-toi avec ton adresse personnelle.",
   bad_request: 'Requête illisible : recharge la page et réessaie.',
   cross_site: "Requête venue d'un autre site : refusée.",
   type_inconnu: "Type d'ordre inconnu.",
@@ -219,28 +220,39 @@ export function checkAnswer(decision: Decision, req: OrdreRequest): string | und
 /* --- Écriture --- */
 
 /**
+ * Valeur de `by` dans un ordre : une étiquette fixe, pas l'adresse. Une seule adresse peut répondre (D2,
+ * `ACCESS_ALLOWED_EMAIL`) ; elle n'est gardée que dans le journal (`who`) et ne circule pas jusqu'au pilote.
+ */
+export const OWNER_LABEL = 'gabin';
+
+/**
  * Contrôles 4 et 5 du § 4.2. Un ordre `en_attente` de la même décision est remplacé (« Modifier ») ;
  * après `pris` : 409 « Déjà transmise », sauf si le pilote l'a abandonné (`TAKEN_TTL_MS`) : il passe alors
  * à `refuse` et la nouvelle réponse part ; après `fait` : 409 « Déjà répondue », sauf pour une `action`
  * (« Pas encore » ne clôt pas la décision, § 5.4). Tout est écrit dans un seul lot (transaction D1).
  */
-export async function createOrdre(db: D1Database, decision: Decision, req: OrdreRequest, text: string | undefined, by: string, now: Date): Promise<Ordre> {
+export async function createOrdre(db: D1Database, decision: Decision, req: OrdreRequest, text: string | undefined, who: string, now: Date): Promise<Ordre> {
   const nowIso = now.toISOString();
   const key = [decision.projectId, decision.id] as const;
 
   const cutoff = takenCutoff(nowIso);
   // Après `fait`, la décision est close, sauf pour une `action`.
   const doneBlocks = decision.kind === 'action' ? 0 : 1;
-  const holder = await db
-    .prepare(
-      `SELECT status FROM ordres WHERE project_id = ?1 AND decision_id = ?2
-       AND ((status = 'pris' AND taken_at > ?3) OR (?4 = 1 AND status = 'fait')) ORDER BY created_at DESC LIMIT 1`,
-    )
-    .bind(...key, cutoff, doneBlocks)
-    .first<{ status: OrdreStatus }>();
-  if (holder) {
-    fail(409, holder.status === 'pris' ? 'deja_transmise' : 'deja_repondue', holder.status === 'pris' ? MESSAGES.deja_transmise : MESSAGES.deja_repondue);
-  }
+  /* Réponse prise (non abandonnée) ou transmise qui bloque le nouvel envoi : renvoyée avec le 409 pour que la carte l'affiche (§ 3.3). */
+  const holderOf = () =>
+    db
+      .prepare(
+        `SELECT ${COLUMNS} FROM ordres WHERE project_id = ?1 AND decision_id = ?2
+         AND ((status = 'pris' AND taken_at > ?3) OR (?4 = 1 AND status = 'fait')) ORDER BY created_at DESC, rowid DESC LIMIT 1`,
+      )
+      .bind(...key, cutoff, doneBlocks)
+      .first<OrdreRow>();
+  const conflict = (row: OrdreRow | null): never =>
+    row?.status === 'fait'
+      ? fail(409, 'deja_repondue', MESSAGES.deja_repondue, { answer: toAnswer(row, nowIso) })
+      : fail(409, 'deja_transmise', MESSAGES.deja_transmise, row ? { answer: toAnswer(row, nowIso) } : {});
+  const holder = await holderOf();
+  if (holder) conflict(holder);
   const replaced = await db
     .prepare(`SELECT id FROM ordres WHERE project_id = ?1 AND decision_id = ?2 AND status = 'en_attente' AND expires_at > ?3`)
     .bind(...key, nowIso)
@@ -252,7 +264,7 @@ export async function createOrdre(db: D1Database, decision: Decision, req: Ordre
     type: 'repondre',
     createdAt: nowIso,
     expiresAt: orderExpiresAt(now).toISOString(),
-    by,
+    by: OWNER_LABEL,
     projectId: decision.projectId,
     decisionId: decision.id,
     question: decision.question,
@@ -307,10 +319,10 @@ export async function createOrdre(db: D1Database, decision: Decision, req: Ordre
         `INSERT INTO journal (at, who, action, ordre_id, project_id, decision_id, option_id, result)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE EXISTS (SELECT 1 FROM ordres WHERE id = ?4)`,
       )
-      .bind(nowIso, by, replaced ? 'remplacer' : 'creer', ordre.id, ordre.projectId, ordre.decisionId, ordre.optionId, replaced ? `remplace ${replaced.id}` : 'en_attente'),
+      .bind(nowIso, who, replaced ? 'remplacer' : 'creer', ordre.id, ordre.projectId, ordre.decisionId, ordre.optionId, replaced ? `remplace ${replaced.id}` : 'en_attente'),
   ]);
   // Le pilote a pris l'ordre précédent entre la lecture et l'écriture.
-  if (!results[4]?.meta.changes) fail(409, 'deja_transmise', MESSAGES.deja_transmise);
+  if (!results[4]?.meta.changes) conflict(await holderOf());
   return ordre;
 }
 
@@ -386,15 +398,43 @@ export async function updateOrdre(db: D1Database, id: string, update: OrdreUpdat
   return toOrdre(after!, nowIso);
 }
 
-/** Joint à chaque décision l'ordre le plus récent qui lui répond (`answer`). */
+/** D1 accepte 100 paramètres liés par requête : le projet + 90 décisions au plus. */
+export const ANSWER_BATCH = 90;
+
+/**
+ * Joint à chaque décision l'ordre le plus récent qui lui répond (`answer`). Seuls les ordres des décisions
+ * servies sont lus (index `ordres_decision`), jamais toute la table : elle ne fait que grandir.
+ * Une requête par projet et par paquet de 90 décisions, toutes envoyées en un seul lot.
+ */
 export async function attachAnswers(db: D1Database, decisions: Decision[], now: Date): Promise<Decision[]> {
   if (decisions.length === 0) return decisions;
   const nowIso = now.toISOString();
-  const { results } = await db.prepare(`SELECT ${COLUMNS} FROM ordres ORDER BY created_at DESC, rowid DESC`).all<OrdreRow>();
+  const byProject = new Map<string, string[]>();
+  for (const d of decisions) {
+    const ids = byProject.get(d.projectId) ?? [];
+    if (!ids.includes(d.id)) ids.push(d.id);
+    byProject.set(d.projectId, ids);
+  }
+  const statements: D1PreparedStatement[] = [];
+  for (const [projectId, ids] of byProject) {
+    for (let i = 0; i < ids.length; i += ANSWER_BATCH) {
+      const chunk = ids.slice(i, i + ANSWER_BATCH);
+      const marks = chunk.map((_, j) => `?${j + 2}`).join(', ');
+      statements.push(
+        db
+          .prepare(
+            `SELECT ${COLUMNS} FROM (
+               SELECT ${COLUMNS}, ROW_NUMBER() OVER (PARTITION BY decision_id ORDER BY created_at DESC, rowid DESC) AS rang
+               FROM ordres WHERE project_id = ?1 AND decision_id IN (${marks})
+             ) WHERE rang = 1`,
+          )
+          .bind(projectId, ...chunk),
+      );
+    }
+  }
   const latest = new Map<string, OrdreRow>();
-  for (const r of results) {
-    const key = `${r.project_id}\u0000${r.decision_id}`;
-    if (!latest.has(key)) latest.set(key, r);
+  for (const { results } of await db.batch<OrdreRow>(statements)) {
+    for (const r of results ?? []) latest.set(`${r.project_id}\u0000${r.decision_id}`, r);
   }
   return decisions.map((d) => {
     const row = latest.get(`${d.projectId}\u0000${d.id}`);

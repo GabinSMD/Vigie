@@ -31,16 +31,21 @@ import {
   parseArgs,
   parseJsonArray,
   parseWhoamiAccounts,
+  pilotCredentialsChoice,
   readD1Id,
   readDomain,
   readKvId,
   readVar,
+  removeVar,
+  replacePilotToken,
   sameState,
+  secretAction,
   setD1Id,
   setDomain,
   setKvId,
   setVar,
   toPkcs8,
+  VARS_NOW_SECRETS,
 } from './lib.mjs';
 
 const ROOT = join(import.meta.dirname, '..', '..');
@@ -48,7 +53,11 @@ const config = JSON.parse(readFileSync(join(ROOT, 'config', 'projets.json'), 'ut
 // Le fichier du dépôt porte la configuration de production après la mise en route :
 // les tests repartent de sa structure réelle, avec les valeurs factices remises.
 const repoToml = readFileSync(join(ROOT, 'worker', 'wrangler.toml'), 'utf8');
-const toml = setDomain(setKvId(setD1Id(repoToml, PLACEHOLDER_D1_ID), PLACEHOLDER_KV_ID), 'vigie.example.org', 'example.org');
+const PLACEHOLDER_VARS = { ACCESS_TEAM_DOMAIN: 'a-remplacer.cloudflareaccess.com', ACCESS_AUD: 'a-remplacer', ACCESS_PILOT_CLIENT_ID: 'a-remplacer.access' };
+const toml = Object.entries(PLACEHOLDER_VARS).reduce(
+  (text, [key, value]) => setVar(text, key, value),
+  setDomain(setKvId(setD1Id(repoToml, PLACEHOLDER_D1_ID), PLACEHOLDER_KV_ID), 'vigie.example.org', 'example.org'),
+);
 
 describe('options', () => {
   it('lit --dry-run et --from (nom ou numéro)', () => {
@@ -195,9 +204,18 @@ describe('wrangler.toml', () => {
     expect(host.endsWith(`.${zone}`)).toBe(true);
   });
 
+  it('lit une base D1 et des variables Access valides dans le fichier du dépôt (factices ou de production)', () => {
+    expect(readD1Id(repoToml)).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(readVar(repoToml, 'ACCESS_TEAM_DOMAIN')).toMatch(/^[a-z0-9-]+\.cloudflareaccess\.com$/);
+    expect(readVar(repoToml, 'ACCESS_AUD')).toMatch(/^[\w-]+$/);
+    expect(readVar(repoToml, 'ACCESS_PILOT_CLIENT_ID')).toMatch(/^[\w-]+\.access$/);
+  });
+
   it('remet les valeurs factices', () => {
     expect(readKvId(toml)).toBe(PLACEHOLDER_KV_ID);
     expect(readDomain(toml)).toEqual({ host: 'vigie.example.org', zone: 'example.org' });
+    expect(readD1Id(toml)).toBe(PLACEHOLDER_D1_ID);
+    for (const [key, value] of Object.entries(PLACEHOLDER_VARS)) expect(readVar(toml, key)).toBe(value);
   });
 
   it('remplace l\'id du KV et le domaine sans toucher au reste', () => {
@@ -220,13 +238,7 @@ describe('wrangler.toml', () => {
     expect(readKvId(next)).toBe('abcdef0123456789abcdef0123456789');
   });
 
-  it('base D1 et variables Access : valeurs factices dans le dépôt, remplacées sans toucher au reste', () => {
-    expect(readD1Id(repoToml)).toBe(PLACEHOLDER_D1_ID);
-    expect(readVar(repoToml, 'ACCESS_TEAM_DOMAIN')).toBe('a-remplacer.cloudflareaccess.com');
-    expect(readVar(repoToml, 'ACCESS_AUD')).toBe('a-remplacer');
-    expect(readVar(repoToml, 'ACCESS_ALLOWED_EMAIL')).toBe('a-remplacer@example.org');
-    expect(readVar(repoToml, 'ACCESS_PILOT_CLIENT_ID')).toBe('a-remplacer.access');
-    expect(readVar(setVar(toml, 'ACCESS_ALLOWED_EMAIL', 'toi+vigie@mondomaine.fr'), 'ACCESS_ALLOWED_EMAIL')).toBe('toi+vigie@mondomaine.fr');
+  it('base D1 et variables Access : remplacées sans toucher au reste', () => {
     const id = '12345678-90ab-cdef-1234-567890abcdef';
     const next = setVar(setVar(setD1Id(toml, id), 'ACCESS_TEAM_DOMAIN', 'equipe.cloudflareaccess.com'), 'ACCESS_AUD', 'abc123def');
     expect(readD1Id(next)).toBe(id);
@@ -238,6 +250,28 @@ describe('wrangler.toml', () => {
     expect(() => setD1Id(toml, 'pas-un-uuid')).toThrow(/invalide/);
     expect(() => setVar(toml, 'ACCESS_AUD', 'a"b')).toThrow(/inattendue/);
     expect(() => setVar(toml, 'INCONNUE', 'x')).toThrow(/introuvable/);
+  });
+
+  it('ACCESS_ALLOWED_EMAIL est un secret (#52) : absente du dépôt, et une ancienne ligne est retirée sans toucher au reste', () => {
+    expect(VARS_NOW_SECRETS).toEqual(['ACCESS_ALLOWED_EMAIL']);
+    // Aucune adresse dans [vars] du dépôt public.
+    expect(readVar(repoToml, 'ACCESS_ALLOWED_EMAIL')).toBeNull();
+    expect(repoToml).not.toMatch(/^\s*ACCESS_ALLOWED_EMAIL\s*=/m);
+    expect(() => setVar(toml, 'ACCESS_ALLOWED_EMAIL', 'toi@mondomaine.fr')).toThrow(/introuvable/);
+    // Installation faite avec #48 : la ligne est encore là.
+    const old = toml.replace('ACCESS_AUD = "a-remplacer"', 'ACCESS_AUD = "a-remplacer"\nACCESS_ALLOWED_EMAIL = "toi+vigie@mondomaine.fr"\nACCESS_ALLOWED_EMAIL_AUTRE = "garde"');
+    expect(readVar(old, 'ACCESS_ALLOWED_EMAIL')).toBe('toi+vigie@mondomaine.fr');
+    const cleaned = removeVar(old, 'ACCESS_ALLOWED_EMAIL');
+    expect(readVar(cleaned, 'ACCESS_ALLOWED_EMAIL')).toBeNull();
+    expect(cleaned).not.toContain('toi+vigie@mondomaine.fr');
+    expect(readVar(cleaned, 'ACCESS_ALLOWED_EMAIL_AUTRE')).toBe('garde');
+    expect(cleaned.split('\n')).toHaveLength(old.split('\n').length - 1);
+    // Idempotent : rien à retirer, texte inchangé.
+    expect(removeVar(cleaned, 'ACCESS_ALLOWED_EMAIL')).toBe(cleaned);
+    expect(removeVar(toml, 'ACCESS_ALLOWED_EMAIL')).toBe(toml);
+    // Seulement dans [vars] : une clé du même nom ailleurs n'est pas touchée.
+    const ailleurs = `${toml}\n[env.test]\nACCESS_ALLOWED_EMAIL = "x@y.z"\n`;
+    expect(removeVar(ailleurs, 'ACCESS_ALLOWED_EMAIL')).toBe(ailleurs);
   });
 
   it('refuse un id invalide ou une section absente', () => {
@@ -285,6 +319,36 @@ Getting User settings...
     const a = newPilotToken();
     expect(a).toMatch(/^[\w-]{43}$/);
     expect(newPilotToken()).not.toBe(a);
+  });
+});
+
+describe('secrets et identifiants du pilote (reprise après le nettoyage)', () => {
+  it('garde un secret posé ; pose un secret absent ou à remplacer dont la valeur est connue', () => {
+    expect(secretAction({ present: true, replace: false, available: true })).toBe('keep');
+    expect(secretAction({ present: false, replace: false, available: true })).toBe('put');
+    expect(secretAction({ present: true, replace: true, available: true })).toBe('put');
+  });
+
+  it('--from secrets après le nettoyage : garde les secrets GitHub posés dont la valeur a disparu', () => {
+    expect(secretAction({ present: true, replace: true, available: false })).toBe('keep-unavailable');
+    expect(secretAction({ present: false, replace: true, available: false })).toBe('missing');
+    expect(secretAction({ present: false, replace: false, available: false })).toBe('missing');
+  });
+
+  it('PILOT_TOKEN : refait avec --from secrets, ou quand un nouveau jeton de service est créé sans lui', () => {
+    expect(replacePilotToken({ from: 'secrets', pilotFile: null })).toBe(true);
+    expect(replacePilotToken({ from: 'ordres', pilotFile: { clientId: 'a', clientSecret: 'b' } })).toBe(true);
+    expect(replacePilotToken({ from: 'ordres', pilotFile: { clientId: 'a', clientSecret: 'b', pilotToken: 'c' } })).toBe(false);
+    expect(replacePilotToken({ from: 'ordres', pilotFile: null })).toBe(false);
+    expect(replacePilotToken({ from: null, pilotFile: null })).toBe(false);
+  });
+
+  it('nettoyage : Entrée seule ne jette pas les identifiants du pilote, il faut « afficher » ou « jeter »', () => {
+    expect(pilotCredentialsChoice('afficher')).toBe('afficher');
+    expect(pilotCredentialsChoice(' Jeter ')).toBe('jeter');
+    expect(pilotCredentialsChoice('')).toBeNull();
+    expect(pilotCredentialsChoice('oui')).toBeNull();
+    expect(pilotCredentialsChoice(undefined)).toBeNull();
   });
 });
 

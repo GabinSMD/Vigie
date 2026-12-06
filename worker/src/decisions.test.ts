@@ -158,6 +158,28 @@ describe('GET /api/decisions : issues étiquetées `decision`', () => {
     expect(new URL(issuesCall.url).searchParams.get('state')).toBe('open');
   });
 
+  it('retire les adresses e-mail et numéros de téléphone des blocs (ils ne passent pas par le pilote)', async () => {
+    const text = block(
+      'id: 5-contact',
+      'question: Inviter gabin@example.org ?',
+      'context: Il répond au 06.12.34.56.78, sinon au +44 20 7946 0958.',
+      'option: a | Oui, par a.b@ex.fr',
+      'option: b | Non',
+      'reversible: oui',
+      'topic: produit',
+    );
+    const { body, text: raw, logs } = await call({ 'GabinSMD/Vigie': { issues: [issue(5, text)] } });
+    expect(raw).not.toMatch(/@ex(ample)?\.(org|fr)|12\.34\.56|7946/);
+    const d = find(body, 'vigie', '5-contact')!;
+    expect(d.question).toBe('Inviter [retiré] ?');
+    expect(d.context).toEqual(['Il répond au [retiré], sinon au [retiré].']);
+    expect(d.options).toEqual([
+      { id: 'a', label: 'Oui, par [retiré]' },
+      { id: 'b', label: 'Non' },
+    ]);
+    expect(logs).toEqual(['decisions: données personnelles retirées de 3 champs']);
+  });
+
   it('déplie les options implicites oui/non', async () => {
     const { body } = await call({ 'GabinSMD/Vigie': { issues: [issue(5, minimal('5-oui-non'))] } });
     expect(find(body, 'vigie', '5-oui-non')!.options).toEqual([
@@ -316,6 +338,13 @@ describe("GET /api/decisions : questions de l'instantané et déduplication (§ 
     version: 1,
     generatedAt: '2026-11-26T09:00:00Z',
     sessions: [{ id: 'session_01ABC', projectId, role: 'Développeur', title: 't', status: 'attention', statusLabel: 'x', line: 'l', summary: 's', events: [], questions }],
+  });
+
+  it("retire les données personnelles d'une question de l'instantané", async () => {
+    const { body } = await call({}, snapshot([{ ...question, title: 'Appeler le 0612345678 ?', context: ['Écrire à x@y.fr.'] }]));
+    const d = find(body, 'vigie', '5-choix-nom')!;
+    expect(d.question).toBe('Appeler le [retiré] ?');
+    expect(d.context).toEqual(['Écrire à [retiré].']);
   });
 
   it("reprend les questions de l'instantané, avec la session comme provenance", async () => {
