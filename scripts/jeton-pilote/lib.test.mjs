@@ -19,6 +19,7 @@ import {
   SCRIPT_EXISTING,
   SCRIPT_KV_TEST,
   SCRIPT_PUBLIC_IP,
+  SCRIPT_WHOAMI,
   SCRIPT_WRITE,
   SNAPSHOT_KEY,
   TEST_KEY,
@@ -46,6 +47,7 @@ import {
   shellQuote,
   shouldFallBack,
   sshArgs,
+  sudoScript,
   verificationPlan,
   vwWriteParams,
 } from './lib.mjs';
@@ -55,11 +57,13 @@ const ROOT = join(import.meta.dirname, '..', '..');
 const FAKE_TOKEN = 'FAKE_tokenForTests_0123456789abcdefABCDE';
 const ACCOUNT = 'a'.repeat(32);
 const KV = 'b81d07e1897b44df8ae8d12cd6ce9ba2';
+const SUDO_PW = 'mdp-sudo-de-test';
 const ALL_SCRIPTS = [SCRIPT_PUBLIC_IP, SCRIPT_EXISTING, SCRIPT_WRITE, SCRIPT_CF_GET, SCRIPT_KV_TEST, SCRIPT_BW_STATUS, SCRIPT_BW_CREATE, SCRIPT_VAULT_TOOL, SCRIPT_VW_EXISTS, SCRIPT_VW_WRITE];
 
 describe('parseArgs', () => {
   it('a des valeurs par défaut sûres', () => {
-    expect(parseArgs([])).toEqual({ dryRun: false, hote: 'penny', verif: 'auto', help: false });
+    expect(parseArgs([])).toEqual({ dryRun: false, hote: 'penny', verif: 'auto', sudo: false, help: false });
+    expect(parseArgs(['--sudo'])).toMatchObject({ sudo: true });
   });
 
   it('lit --dry-run, --hote et --verif', () => {
@@ -91,10 +95,11 @@ describe('commandes ssh', () => {
   });
 
   it("aucun script distant ni aucun argument ne contient le jeton : il n'arrive que par l'entrée standard ou le fichier", () => {
-    for (const script of ALL_SCRIPTS) {
+    for (const script of [...ALL_SCRIPTS, ...ALL_SCRIPTS.map(sudoScript)]) {
       expect(script).not.toContain(FAKE_TOKEN);
+      expect(script).not.toContain(SUDO_PW);
       for (const params of [[], [PILOTE_DIR], kvTestParams(PILOTE_DIR, KV, 'vigie-test-1'), vwWriteParams({ accountId: ACCOUNT, filter: ['88.184.75.41'] })]) {
-        expect(() => assertNoSecret(sshArgs('penny', script, params), [FAKE_TOKEN])).not.toThrow();
+        expect(() => assertNoSecret(sshArgs('penny', script, params), [FAKE_TOKEN, SUDO_PW])).not.toThrow();
       }
     }
     // curl lit l'en-tête d'autorisation sur son entrée standard, jamais en argument.
@@ -162,6 +167,55 @@ esac
     // Idempotent : une seconde écriture remplace sans erreur.
     expect(runRemote(SCRIPT_WRITE, [target], `${FAKE_TOKEN}\n${ACCOUNT}\n`).status).toBe(0);
     expect(parseExisting(runRemote(SCRIPT_EXISTING, [target]).stdout.toString())).toEqual([TOKEN_FILE, ACCOUNT_FILE]);
+  });
+
+  // sudo factice : « -S -p '' -v » lit UNE ligne (comme sudo, qui ne lit que son tube) et la compare au mot de
+  // passe attendu ; « -n » ne lance la commande que si -v a réussi. Il note chaque ligne lue comme mot de passe.
+  const fakeSudo = () => {
+    writeFileSync(
+      join(bin, 'sudo'),
+      `#!/bin/sh
+case "$1" in
+  -S) IFS= read -r p; printf 'SUDOREAD %s\\n' "$p" >> "$FAKE_LOG"
+      if [ "$p" = "${SUDO_PW}" ]; then : > "$FAKE_LOG.ok"; exit 0; fi; exit 1 ;;
+  -n) shift; [ -e "$FAKE_LOG.ok" ] || { echo "sudo: a password is required" >&2; exit 1; }; "$@" ;;
+  *) exit 2 ;;
+esac
+`,
+    );
+    chmodSync(join(bin, 'sudo'), 0o755);
+  };
+
+  it('sudoScript : mot de passe en tête de l\'entrée standard, puis le script tourne avec le reste et ses paramètres', () => {
+    fakeSudo();
+    const target = join(dir, 'pilote-cloud');
+    const r = runRemote(sudoScript(SCRIPT_WRITE), [target], `${SUDO_PW}\n${FAKE_TOKEN}\n${ACCOUNT}\n`);
+    expect(r.status).toBe(0);
+    expect(r.stdout.toString().trim()).toBe('-rw-------');
+    expect(readFileSync(join(target, TOKEN_FILE), 'utf8')).toBe(`${FAKE_TOKEN}\n`);
+    expect(readFileSync(join(target, ACCOUNT_FILE), 'utf8')).toBe(`${ACCOUNT}\n`);
+    // sudo n'a lu que le mot de passe, jamais le jeton.
+    const lus = readFileSync(log, 'utf8').split('\n').filter((l) => l.startsWith('SUDOREAD'));
+    expect(lus).toEqual([`SUDOREAD ${SUDO_PW}`]);
+    expect(runRemote(sudoScript(SCRIPT_EXISTING), [target], `${SUDO_PW}\n`).stdout.toString().split('\n').filter(Boolean)).toEqual([TOKEN_FILE, ACCOUNT_FILE]);
+  });
+
+  it('sudoScript : mot de passe refusé → code 5, rien n\'est écrit et le jeton n\'est jamais essayé comme mot de passe', () => {
+    fakeSudo();
+    const target = join(dir, 'pilote-cloud');
+    const r = runRemote(sudoScript(SCRIPT_WRITE), [target], `mauvais\n${FAKE_TOKEN}\n${ACCOUNT}\n`);
+    expect(r.status).toBe(5);
+    expect(r.stderr.toString()).toMatch(/mot de passe refusé/);
+    expect(r.stderr.toString()).not.toContain(FAKE_TOKEN);
+    expect(() => statSync(target)).toThrow();
+    expect(readFileSync(log, 'utf8')).not.toContain(FAKE_TOKEN);
+  });
+
+  it('sudoScript : SCRIPT_WHOAMI renvoie l\'utilisateur du script lancé par sudo', () => {
+    fakeSudo();
+    const r = runRemote(sudoScript(SCRIPT_WHOAMI), [], `${SUDO_PW}\n`);
+    expect(r.status).toBe(0);
+    expect(r.stdout.toString().trim()).toBe(execFileSync('id', ['-un']).toString().trim());
   });
 
   it('SCRIPT_WRITE refuse une entrée vide', () => {
@@ -239,6 +293,20 @@ esac
     expect(() => statSync(tmp)).toThrow();
   });
 
+  it('SCRIPT_VW_WRITE avec « - » (mode --sudo) lit le jeton sur l\'entrée standard, jamais en argument', () => {
+    fakeVw();
+    const params = vwWriteParams({ accountId: ACCOUNT, fromStdin: true });
+    expect(params[0]).toBe('-');
+    const r = runRemote(SCRIPT_VW_WRITE, params, `${FAKE_TOKEN}\n`);
+    expect(r.status).toBe(0);
+    const lines = readFileSync(log, 'utf8').split('\n');
+    expect(lines.find((l) => l.startsWith('ARGS'))).not.toContain(FAKE_TOKEN);
+    expect(lines).toContain(`FILE ${FAKE_TOKEN}|`);
+    expect(() => statSync(lines.find((l) => l.startsWith('TMP')).slice(4))).toThrow();
+    // Entrée vide : refus, vw.sh n'est pas appelé.
+    expect(runRemote(SCRIPT_VW_WRITE, params, '\n').status).toBe(3);
+  });
+
   it('SCRIPT_VW_WRITE remonte l\'erreur de vw.sh et supprime quand même la copie', () => {
     fakeVw('eexist');
     const target = join(dir, 'pilote-cloud');
@@ -269,6 +337,8 @@ describe('coffre et révocation', () => {
 
   it('revokeHelp dit que ce n\'est pas à faire maintenant', () => {
     expect(revokeHelp('penny')[0]).toMatch(/rien à faire maintenant/);
+    expect(revokeHelp('penny')[2]).toContain(`: rm ${PILOTE_DIR}`);
+    expect(revokeHelp('penny', { sudo: true })[2]).toContain(`: sudo rm ${PILOTE_DIR}`);
   });
 });
 

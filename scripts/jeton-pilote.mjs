@@ -26,6 +26,7 @@ import {
   SCRIPT_EXISTING,
   SCRIPT_KV_TEST,
   SCRIPT_PUBLIC_IP,
+  SCRIPT_WHOAMI,
   SCRIPT_WRITE,
   TEST_KEY,
   TOKEN_FILE,
@@ -46,6 +47,7 @@ import {
   revokeHelp,
   runVerifications,
   sshArgs,
+  sudoScript,
   verificationPlan,
   vwWriteParams,
 } from './jeton-pilote/lib.mjs';
@@ -84,7 +86,7 @@ try {
 }
 
 if (options.help) {
-  say(`Usage : npm run jeton-pilote -- [--dry-run] [--hote <alias ssh>] [--verif auto|mac|penny]
+  say(`Usage : npm run jeton-pilote -- [--dry-run] [--hote <alias ssh>] [--verif auto|mac|penny] [--sudo]
 
 Pose sur penny le jeton Cloudflare du pilote (écriture de l'instantané dans KV) :
 guide de création, saisie masquée, vérifications, écriture sur penny, test bout en bout, Vaultwarden.
@@ -93,7 +95,10 @@ guide de création, saisie masquée, vérifications, écriture sur penny, test b
 --hote <alias>   alias ssh de la machine du pilote (défaut : penny).
 --verif <mode>   où vérifier le jeton avec l'API Cloudflare :
                    auto  (défaut) depuis le Mac, puis depuis penny si le filtrage IP refuse le Mac ;
-                   mac   depuis le Mac seulement ; penny  depuis penny seulement.`);
+                   mac   depuis le Mac seulement ; penny  depuis penny seulement.
+--sudo           le dossier du pilote appartient à root (pilote lancé en root) : lit, écrit et teste le jeton
+                 avec sudo. Le mot de passe sudo est demandé sans écho et passe par l'entrée standard du ssh,
+                 jamais en argument ; les fichiers posés appartiennent à root (0600).`);
   process.exit(0);
 }
 
@@ -159,15 +164,21 @@ async function askHidden(question) {
 
 let ipFilter = []; // entrées du filtrage IP proposées à l'étape 1 (notées dans le coffre)
 let token = null; // en mémoire seulement : jamais écrit sur le disque du Mac, jamais affiché, jamais en argument
+let sudoPassword = null; // mode --sudo : même traitement que le jeton
 
 /**
  * Lance `script` sur penny. `input` passe par l'entrée standard du ssh (jamais en argument).
+ * `root` : le script touche au dossier du pilote ; avec --sudo, il tourne en root (sudoScript), le mot de
+ * passe sudo en tête de l'entrée standard.
  * Le texte de la commande est vérifié : il ne doit contenir aucune valeur secrète.
  * La sortie est capturée et n'est jamais affichée telle quelle.
  */
-function ssh(script, params = [], { input, allowFail = false } = {}) {
-  const args = sshArgs(HOTE, script, params);
-  assertNoSecret(args, [token]);
+function ssh(script, params = [], { input, allowFail = false, root = false } = {}) {
+  const asRoot = root && options.sudo;
+  if (asRoot && sudoPassword === null) throw new Stop('Mot de passe sudo pas encore saisi.');
+  const args = sshArgs(HOTE, asRoot ? sudoScript(script) : script, params);
+  assertNoSecret(args, [token, sudoPassword]);
+  if (asRoot) input = `${sudoPassword}\n${input ?? ''}`;
   return new Promise((resolve, reject) => {
     const child = spawn('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'] });
     let out = '';
@@ -177,7 +188,9 @@ function ssh(script, params = [], { input, allowFail = false } = {}) {
     child.on('error', (e) => reject(new Stop(`ssh introuvable ou impossible à lancer : ${e.message}`)));
     child.on('close', (code) => {
       if (code !== 0 && !allowFail) {
-        const hint = code === 255 ? ` Vérifie que « ssh ${HOTE} » marche depuis ce terminal.` : '';
+        let hint = code === 255 ? ` Vérifie que « ssh ${HOTE} » marche depuis ce terminal.` : '';
+        if (/permission denied/i.test(err) && !options.sudo) hint += `\n  Le dossier du pilote appartient sans doute à root : relance avec --sudo (npm run jeton-pilote -- --sudo).`;
+        if (asRoot && code === 5) hint += '\n  Mot de passe sudo refusé : rien n\'a été lu ni écrit sur le serveur.';
         reject(new Stop(`ssh ${HOTE} a échoué (code ${code}).${hint}${err.trim() ? `\n  ${err.trim().split('\n').slice(-3).join('\n  ')}` : ''}`));
       } else resolve({ code, out, err });
     });
@@ -190,7 +203,9 @@ function ssh(script, params = [], { input, allowFail = false } = {}) {
 function sshAction(description, script, params, opts) {
   if (DRY) {
     say(`  ${dim('[simulation]')} ${description}`);
-    say(`  ${dim(`  ssh ${sshArgs(HOTE, '<script>', params).join(' ')}${opts?.input !== undefined ? '   (entrée standard : ' + opts.stdinLabel + ')' : ''}`)}`);
+    const viaSudo = opts?.root && options.sudo;
+    const stdin = [viaSudo ? 'mot de passe sudo' : null, opts?.input !== undefined ? opts.stdinLabel : null].filter(Boolean).join(', puis ');
+    say(`  ${dim(`  ssh ${sshArgs(HOTE, viaSudo ? '<script, en root avec sudo>' : '<script>', params).join(' ')}${stdin ? `   (entrée standard : ${stdin})` : ''}`)}`);
     return Promise.resolve(null);
   }
   say(`  → ${description}`);
@@ -320,9 +335,27 @@ async function chooseAccount(accounts) {
   }
 }
 
+/** Mode --sudo : demande le mot de passe sudo de penny sans écho, et le vérifie une fois. */
+async function askSudo() {
+  if (!options.sudo || sudoPassword !== null) return;
+  if (DRY) {
+    say(`  ${dim('[simulation]')} saisie masquée du mot de passe sudo de ${HOTE}, puis vérification (sudo -v, puis id -un → root).`);
+    return;
+  }
+  sudoPassword = await askHidden(`Mot de passe sudo sur ${HOTE} (rien ne s'affiche), puis Entrée :`);
+  say('  → vérification de sudo (id -un en root)');
+  const r = await ssh(SCRIPT_WHOAMI, [], { root: true, allowFail: true });
+  if (r.code !== 0 || r.out.trim() !== 'root') {
+    sudoPassword = null;
+    throw new Stop(r.code === 5 ? `Mot de passe sudo refusé sur ${HOTE} : rien n'a été modifié.` : `sudo ne donne pas root sur ${HOTE} (code ${r.code}) : rien n'a été modifié.`);
+  }
+  ok(`sudo vérifié sur ${HOTE}.`);
+}
+
 async function stepWrite(accountId) {
-  title(4, `Écriture sur ${HOTE}`);
-  const existing = await sshAction(`fichiers déjà présents dans ${PILOTE_DIR}`, SCRIPT_EXISTING, [PILOTE_DIR]);
+  title(4, `Écriture sur ${HOTE}${options.sudo ? ' (en root, avec sudo)' : ''}`);
+  await askSudo();
+  const existing = await sshAction(`fichiers déjà présents dans ${PILOTE_DIR}`, SCRIPT_EXISTING, [PILOTE_DIR], { root: true });
   const found = existing ? parseExisting(existing.out) : [];
   if (found.length) {
     warn(`Déjà présents sur ${HOTE} : ${found.join(', ')}.`);
@@ -332,7 +365,7 @@ async function stepWrite(accountId) {
     `écriture de ${PILOTE_DIR}/${TOKEN_FILE} (0600, umask 077) et ${ACCOUNT_FILE}`,
     SCRIPT_WRITE,
     [PILOTE_DIR],
-    { input: DRY ? '' : `${token}\n${accountId}\n`, stdinLabel: 'jeton puis identifiant du compte' },
+    { input: DRY ? '' : `${token}\n${accountId}\n`, stdinLabel: 'jeton puis identifiant du compte', root: true },
   );
   if (res) {
     const mode = res.out.trim().split('\n').pop();
@@ -349,6 +382,7 @@ async function stepTest(kvId) {
     `écrit, relit puis supprime la clé « ${TEST_KEY} » (jamais « snapshot »), avec le jeton lu dans le fichier posé`,
     SCRIPT_KV_TEST,
     params,
+    { root: true },
   );
   if (!res) return;
   const t = parseKvTest(res.out);
@@ -366,13 +400,18 @@ async function stepVault(accountId) {
   const res = await sshAction('outil de coffre disponible (vw.sh, sinon bw)', SCRIPT_VAULT_TOOL, []);
   const manual = () => {
     say(`  À la main, dans Vaultwarden : nouvel élément « ${VAULT_ITEM_NAME} », mot de passe = le jeton.`);
+    if (options.sudo) {
+      say(`  Sur ${HOTE}, le fichier n'est lisible que par root : colle la valeur depuis l'endroit où tu l'as copiée`);
+      say('  (ou fais tourner le jeton dans Cloudflare et relance ce script). Puis vide le presse-papiers.');
+      return;
+    }
     say(`  Pour copier le jeton sans l'afficher (depuis ton Mac) : ${bold(clipboardCommand(HOTE))}`);
     say('  Puis vide le presse-papiers en copiant autre chose.');
   };
+  const vwParams = () => vwWriteParams({ accountId, filter: ipFilter, fromStdin: options.sudo });
   if (DRY) {
-    const params = vwWriteParams({ accountId, filter: ipFilter });
     say(`  ${dim('[simulation]')} avec vw.sh (si l'élément existe déjà, je demande avant de le mettre à jour) :`);
-    say(`  ${dim(`    ssh ${sshArgs(HOTE, '<script : copie sans retour à la ligne, puis vw.sh ecrire>', params).join(' ')}`)}`);
+    say(`  ${dim(`    ssh ${sshArgs(HOTE, '<script : copie sans retour à la ligne, puis vw.sh ecrire>', vwParams()).join(' ')}${options.sudo ? '   (entrée standard : jeton)' : ''}`)}`);
     say(`  ${dim('[simulation]')} sans vw.sh mais avec bw déverrouillé : ssh ${HOTE} "bw encode | bw create item", JSON par l'entrée standard.`);
     return;
   }
@@ -385,8 +424,8 @@ async function stepVault(accountId) {
       manual();
       return;
     }
-    say(`  → vw.sh ecrire (le jeton est lu dans le fichier posé, jamais en argument)`);
-    const r = await ssh(SCRIPT_VW_WRITE, vwWriteParams({ accountId, filter: ipFilter }), { allowFail: true });
+    say(`  → vw.sh ecrire (le jeton est lu ${options.sudo ? 'sur l\'entrée standard' : 'dans le fichier posé'}, jamais en argument)`);
+    const r = await ssh(SCRIPT_VW_WRITE, vwParams(), { allowFail: true, input: options.sudo ? `${token}\n` : undefined });
     if (r.code === 0) {
       ok(`Coffre : ${r.out.trim().split('\n').pop() || 'élément enregistré'}.`);
       return;
@@ -426,7 +465,7 @@ async function stepEnd() {
   say(`  • Le pilote passe ${bold('toutes les heures, de 8 h 13 à 21 h 13 (heure de Paris)')} et écrira l'instantané à son prochain passage.`);
   say(`  • Vérifie ensuite ${bold(`https://${host}/api/sessions`)} (dans le navigateur, derrière Access) : « snapshotAt » doit être récent.`);
   say(`  • ${bold('Révoquer le jeton')} :`);
-  for (const line of revokeHelp(HOTE)) say(`    ${line}`);
+  for (const line of revokeHelp(HOTE, { sudo: options.sudo })) say(`    ${line}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -456,5 +495,6 @@ try {
   process.exitCode = 1;
 } finally {
   token = null;
+  sudoPassword = null;
   rl?.close();
 }

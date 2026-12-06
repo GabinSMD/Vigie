@@ -5,6 +5,7 @@
 // sur penny). Les scripts distants ci-dessous sont fixes ; le jeton leur arrive par l'entrée standard
 // du ssh (lu avec `read`, une commande interne du shell) ou par le fichier posé sur penny, et `curl`
 // lit l'en-tête d'autorisation sur son entrée standard (`-H @-`), envoyé par `printf` (interne lui aussi).
+// Il en va de même du mot de passe sudo du mode --sudo (voir sudoScript).
 
 export const CF_API = 'https://api.cloudflare.com/client/v4';
 export const TOKENS_PAGE = 'https://dash.cloudflare.com/profile/api-tokens';
@@ -22,7 +23,7 @@ export const VERIF_MODES = ['auto', 'mac', 'penny'];
 
 /** Analyse les options de la ligne de commande. */
 export function parseArgs(argv) {
-  const options = { dryRun: false, hote: 'penny', verif: 'auto', help: false };
+  const options = { dryRun: false, hote: 'penny', verif: 'auto', sudo: false, help: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     const value = (name) => {
@@ -31,6 +32,7 @@ export function parseArgs(argv) {
       return v;
     };
     if (arg === '--dry-run') options.dryRun = true;
+    else if (arg === '--sudo') options.sudo = true;
     else if (arg === '--help' || arg === '-h') options.help = true;
     else if (arg === '--hote' || arg.startsWith('--hote=')) {
       const v = value('--hote');
@@ -67,6 +69,32 @@ export function assertNoSecret(args, secrets) {
     }
   }
 }
+
+/**
+ * Mode --sudo : le dossier du pilote appartient à root (le pilote tourne en root ; claude-work est en 0700).
+ * Enveloppe `script` pour qu'il tourne en root avec `sudo`, sans terminal distant :
+ * - la PREMIÈRE ligne de l'entrée standard est le mot de passe sudo ; elle est lue par le shell (`read`),
+ *   puis passée à `sudo -S -v` par un tube (`printf`, interne) : jamais en argument, jamais affichée ;
+ * - `sudo -v` valide une fois les droits ; un mot de passe faux arrête tout (code 5) AVANT que la suite
+ *   de l'entrée standard (le jeton) soit lue : le jeton n'est jamais essayé comme mot de passe ;
+ * - `sudo -n` lance ensuite le script sans redemander (droits gardés pour ce shell), avec le reste de
+ *   l'entrée standard et les mêmes paramètres positionnels. Les fichiers créés appartiennent à root.
+ */
+export function sudoScript(script) {
+  return [
+    'set -eu',
+    'IFS= read -r pw || pw=',
+    'if ! printf \'%s\\n\' "$pw" | sudo -S -p \'\' -v 2>/dev/null; then pw=; echo "sudo : mot de passe refusé ou droits absents" >&2; exit 5; fi',
+    'pw=',
+    // Pas d'« exec » : sans terminal, sudo garde la validation pour le processus parent ; ce shell doit
+    // rester le parent du second sudo comme du premier. Si sudo ne la garde pas (timestamp_timeout=0),
+    // `sudo -n` échoue sans rien lire ni écrire.
+    `sudo -n sh -c ${shellQuote(script)} sh "$@"`,
+  ].join('\n');
+}
+
+/** Vérifie le mot de passe sudo (à envelopper avec sudoScript). Sortie : « root ». */
+export const SCRIPT_WHOAMI = 'id -un';
 
 /** Adresses publiques de penny (IPv4 et, s'il y en a une, IPv6). Sortie : lignes « v4 x » / « v6 y ». */
 export const SCRIPT_PUBLIC_IP = [
@@ -160,6 +188,8 @@ export const SCRIPT_VW_EXISTS = 'if vw.sh liste 2>/dev/null | grep -Fxq -- "$1";
  * Range le jeton avec `vw.sh ecrire`, qui lit la valeur dans un fichier (jamais en argument, jamais sur
  * la sortie standard). Le fichier posé finit par un retour à la ligne : une copie temporaire sans lui
  * (0600, supprimée à la sortie) est passée à vw.sh. Paramètres : dossier, nom, identifiant, url, note.
+ * Dossier « - » (mode --sudo, où le fichier posé n'est lisible que par root) : le jeton arrive sur
+ * l'entrée standard, et vw.sh tourne toujours avec l'utilisateur ssh.
  * `ecrire` crée l'élément ou met à jour son mot de passe. Sortie : la dernière ligne de vw.sh.
  */
 export const SCRIPT_VW_WRITE = [
@@ -167,7 +197,8 @@ export const SCRIPT_VW_WRITE = [
   'umask 077',
   't=$(mktemp); o=$(mktemp)',
   'trap \'rm -f "$t" "$o"\' EXIT',
-  `tr -d '\\n' < "$1/${TOKEN_FILE}" > "$t"`,
+  `if [ "$1" = - ]; then IFS= read -r v; printf '%s' "$v" > "$t"; v=; else tr -d '\\n' < "$1/${TOKEN_FILE}" > "$t"; fi`,
+  '[ -s "$t" ] || { echo "jeton vide" >&2; exit 3; }',
   'if vw.sh ecrire "$2" "$3" "$t" "$4" "$5" > "$o" 2>&1; then tail -n 1 "$o"; else tail -n 5 "$o" >&2; exit 4; fi',
 ].join('\n');
 
@@ -428,20 +459,23 @@ export function explainFailure(result, where) {
   }
 }
 
-/** Paramètres de SCRIPT_VW_WRITE. Aucun n'est secret : la note décrit le jeton sans le contenir. */
-export function vwWriteParams({ accountId, filter = [] }) {
+/**
+ * Paramètres de SCRIPT_VW_WRITE. Aucun n'est secret : la note décrit le jeton sans le contenir.
+ * `fromStdin` (mode --sudo) : le jeton est lu sur l'entrée standard au lieu du fichier posé.
+ */
+export function vwWriteParams({ accountId, filter = [], fromStdin = false }) {
   const note =
     `Jeton d'API Cloudflare du pilote des sessions cloud (Vigie). Permission : Workers KV Storage → Modifier, ` +
     `compte ${accountId}.${filter.length ? ` Filtrage IP : ${filter.join(' et ')}.` : ''} Fichier : ${PILOTE_DIR}/${TOKEN_FILE}.`;
-  return [PILOTE_DIR, VAULT_ITEM_NAME, VAULT_ITEM_LOGIN, TOKENS_PAGE, note];
+  return [fromStdin ? '-' : PILOTE_DIR, VAULT_ITEM_NAME, VAULT_ITEM_LOGIN, TOKENS_PAGE, note];
 }
 
 /** Commande à lancer sur le Mac pour copier le jeton depuis penny vers le presse-papiers, sans l'afficher (bash, zsh, fish). */
 export const clipboardCommand = (hote) => `ssh ${hote} cat ${PILOTE_DIR}/${TOKEN_FILE} | tr -d '\\n' | pbcopy`;
 
 /** Pour plus tard : comment couper l'accès du pilote. Rien à faire tant que tout marche. */
-export const revokeHelp = (hote) => [
+export const revokeHelp = (hote, { sudo = false } = {}) => [
   'Pour plus tard, rien à faire maintenant : seulement si le jeton fuit, si penny change, ou si tu arrêtes Vigie.',
   `  1. Cloudflare : ${TOKENS_PAGE} → le jeton → « … » → Supprimer (« Renouveler » change sa valeur : relance alors ce script).`,
-  `  2. Sur ${hote} : rm ${PILOTE_DIR}/${TOKEN_FILE} (le pilote saute alors l'instantané sans rien casser).`,
+  `  2. Sur ${hote} : ${sudo ? 'sudo ' : ''}rm ${PILOTE_DIR}/${TOKEN_FILE} (le pilote saute alors l'instantané sans rien casser).`,
 ];
