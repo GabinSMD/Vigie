@@ -3,7 +3,7 @@ import type { Decision, DecisionsResponse, Ordre, OrdreResponse, OrdresResponse 
 import { SECRET_WARNING, orderExpiresAt } from '../../src/data/ordre';
 import { CERTS_FORCE_MIN_MS, resetAccessCache, teamIssuer, verifyAccess } from './access';
 import { configured, handle, type Deps, type Env } from './index';
-import { ABANDONED_REASON, ANSWER_BATCH, MESSAGES, TAKEN_TTL_MS, attachAnswers, newOrdreId } from './ordres';
+import { ABANDONED_REASON, ANSWER_BATCH, MESSAGES, REPLACED_ABANDONED_REASON, TAKEN_TTL_MS, attachAnswers, newOrdreId } from './ordres';
 import { AUD, CERTS_URL, TEAM, claims, makeTeam, type TestTeam } from './test/access';
 import { fakeD1 } from './test/d1';
 
@@ -670,7 +670,7 @@ describe('ordre pris puis abandonné par le pilote', () => {
     ctx.setNow(later);
     const again = await created(await asUser(ctx, answer('1039-critere-reprise', 'taux')));
     expect(ctx.sqlite.prepare('SELECT id, status, reason, done_at FROM ordres ORDER BY created_at').all()).toEqual([
-      { id: ordre.id, status: 'refuse', reason: ABANDONED_REASON, done_at: later.toISOString() },
+      { id: ordre.id, status: 'refuse', reason: REPLACED_ABANDONED_REASON, done_at: later.toISOString() },
       { id: again.id, status: 'en_attente', reason: null, done_at: null },
     ]);
     expect(ctx.journal().map((j) => [j.who, j.action, j.ordre_id])).toEqual([
@@ -679,6 +679,8 @@ describe('ordre pris puis abandonné par le pilote', () => {
       ['vigie', 'refuse', ordre.id],
       ['gabin@example.org', 'creer', again.id],
     ]);
+    // La trace écrite ne dit pas que le pilote peut encore la transmettre : il ne le peut plus.
+    expect(ctx.journal().find((j) => j.who === 'vigie')?.result).toBe(REPLACED_ABANDONED_REASON);
     // Le pilote qui finit en retard l'ancien ordre est refusé : la nouvelle réponse fait foi.
     expect((await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'fait', result: 'Transmis à la session' })).status).toBe(409);
   });

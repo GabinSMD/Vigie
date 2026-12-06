@@ -50,9 +50,7 @@ import {
   readKvId,
   readVar,
   removeVar,
-  replacePilotToken,
   sameState,
-  secretAction,
   setD1Id,
   setDomain,
   setKvId,
@@ -834,6 +832,9 @@ const RUNNERS = {
 // ---------------------------------------------------------------------------
 
 async function main() {
+  // Avant toute question : le rappel doit rester visible même si l'on s'arrête juste après.
+  const reminder = pilotFileReminder({ pilotFile: existsSync(PILOT_FILE), from: options.from ?? null });
+  if (reminder) warn(reminder);
   const fresh = !existsSync(STATE_FILE);
   const state = await loadState();
   state.done ??= [];
@@ -855,8 +856,6 @@ async function main() {
 
   say(bold(`Mise en route de Vigie${DRY ? ' — simulation (--dry-run) : rien n\'est modifié' : ''}`));
   if (!DRY) say(dim(`État local : ${SETUP} (droits 0600, supprimé à la fin).`));
-  const reminder = pilotFileReminder({ pilotFile: existsSync(PILOT_FILE), from: options.from ?? null });
-  if (reminder) warn(reminder);
 
   for (const [i, step] of STEPS.entries()) {
     if (i < fromIndex) continue;

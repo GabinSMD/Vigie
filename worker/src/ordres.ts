@@ -93,6 +93,9 @@ export const TAKEN_TTL_MS = 2 * 3_600_000;
 export const ABANDONED_REASON =
   "Le pilote l'a prise sans la terminer : il peut encore la transmettre. Vérifie la session avant de répondre à nouveau.";
 
+/** Raison écrite sur l'ordre abandonné quand une nouvelle réponse le remplace : le pilote ne peut plus le terminer. */
+export const REPLACED_ABANDONED_REASON = "Le pilote l'a prise sans la terminer, puis une nouvelle réponse l'a remplacée.";
+
 /** Limite de `taken_at` en deçà de laquelle un ordre `pris` est abandonné. */
 const takenCutoff = (nowIso: string) => new Date(Date.parse(nowIso) - TAKEN_TTL_MS).toISOString();
 
@@ -282,10 +285,10 @@ export async function createOrdre(db: D1Database, decision: Decision, req: Ordre
          SELECT ?3, 'vigie', 'refuse', id, project_id, decision_id, option_id, ?5 FROM ordres
          WHERE project_id = ?1 AND decision_id = ?2 AND status = 'pris' AND taken_at <= ?4`,
       )
-      .bind(...key, nowIso, cutoff, ABANDONED_REASON),
+      .bind(...key, nowIso, cutoff, REPLACED_ABANDONED_REASON),
     db
       .prepare(`UPDATE ordres SET status = 'refuse', done_at = ?3, reason = ?5 WHERE project_id = ?1 AND decision_id = ?2 AND status = 'pris' AND taken_at <= ?4`)
-      .bind(...key, nowIso, cutoff, ABANDONED_REASON),
+      .bind(...key, nowIso, cutoff, REPLACED_ABANDONED_REASON),
     db
       .prepare(`UPDATE ordres SET status = 'expire', reason = ?3 WHERE project_id = ?1 AND decision_id = ?2 AND status = 'en_attente' AND expires_at <= ?4`)
       .bind(...key, EXPIRED_REASON, nowIso),
