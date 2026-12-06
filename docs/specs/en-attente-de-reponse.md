@@ -234,6 +234,8 @@ Règles :
 
 La date « Répondu le … » est celle où le pilote a transmis la réponse (`doneAt`), affichée en heure de Paris.
 
+Captures de chaque état à 390 px, en clair et en sombre : [`../captures/en-attente-de-reponse/`](../captures/en-attente-de-reponse/README.md).
+
 ## 4. L'ordre `repondre`
 
 Relève de l'étape 2 de la note de conception (ordres sans risque, via la file). Aujourd'hui rien n'est écrit en D1.
