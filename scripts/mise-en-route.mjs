@@ -833,7 +833,11 @@ const RUNNERS = {
 
 async function main() {
   // Avant toute question : le rappel doit rester visible même si l'on s'arrête juste après.
-  const reminder = pilotFileReminder({ pilotFile: existsSync(PILOT_FILE), from: options.from ?? null });
+  const reminder = pilotFileReminder({
+    pilotFile: existsSync(PILOT_FILE),
+    stateFile: existsSync(STATE_FILE),
+    from: options.from ?? null,
+  });
   if (reminder) warn(reminder);
   const fresh = !existsSync(STATE_FILE);
   const state = await loadState();

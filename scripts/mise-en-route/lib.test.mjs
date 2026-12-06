@@ -386,11 +386,21 @@ describe('secrets et identifiants du pilote (reprise après le nettoyage)', () =
     const plan = cleanupPlan({ pilotFile: true, interactive: false });
     expect(plan).toEqual({ askPilot: false, remove: [SETUP_FILES.state, SETUP_FILES.pemPkcs1, SETUP_FILES.pemPkcs8] });
     expect(plan.remove).not.toContain(SETUP_FILES.pilot);
-    expect(pilotFileReminder({ pilotFile: true, from: null })).toMatch(/--from nettoyage/);
-    expect(pilotFileReminder({ pilotFile: true, from: 'ordres' })).toMatch(/encore sur le disque/);
+    /* Après ce nettoyage : pilote.json reste, etat.json est parti. */
+    expect(pilotFileReminder({ pilotFile: true, stateFile: false, from: null })).toMatch(/--from nettoyage/);
+    expect(pilotFileReminder({ pilotFile: true, stateFile: false, from: 'ordres' })).toMatch(/encore sur le disque/);
     /* On reprend justement au nettoyage, ou rien n'est resté : pas de rappel. */
-    expect(pilotFileReminder({ pilotFile: true, from: 'nettoyage' })).toBeNull();
-    expect(pilotFileReminder({ pilotFile: false, from: null })).toBeNull();
+    expect(pilotFileReminder({ pilotFile: true, stateFile: false, from: 'nettoyage' })).toBeNull();
+    expect(pilotFileReminder({ pilotFile: false, stateFile: false, from: null })).toBeNull();
+  });
+
+  it('mise en route interrompue après « ordres » (pilote.json et etat.json présents) : pas de rappel du nettoyage', () => {
+    /* Sinon « --from nettoyage » sauterait deploiement et secrets : PILOT_TOKEN jamais posé (#87). */
+    expect(pilotFileReminder({ pilotFile: true, stateFile: true, from: null })).toBeNull();
+    expect(pilotFileReminder({ pilotFile: true, stateFile: true, from: 'deploiement' })).toBeNull();
+    expect(pilotFileReminder({ pilotFile: true, stateFile: true, from: 'nettoyage' })).toBeNull();
+    /* Paramètre oublié : prudence, pas de rappel. */
+    expect(pilotFileReminder({ pilotFile: true, from: null })).toBeNull();
   });
 
   it('nettoyage avec terminal, sans identifiants ou en simulation : tout le dossier part', () => {
