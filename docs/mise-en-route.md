@@ -103,6 +103,20 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
 
     Si `penny` n'est pas un alias ssh de ton Mac, donne l'adresse : `npm run jeton-pilote -- --hote root@<adresse Tailscale de penny>`. Les commandes de cette section marchent aussi dans fish : ce qui est entre apostrophes est exécuté par le shell de penny.
 
+    **Dossier du pilote à root** (le pilote tourne en root et `/mnt/ssd/claude-work` est en `root:root 0700`) : l'écriture échoue avec `Permission denied`. Relance avec `--sudo` :
+
+    ```sh
+    npm run jeton-pilote -- --sudo     # ou --sudo --dry-run pour voir ce qu'il ferait
+    ```
+
+    Le script te demande alors le mot de passe sudo de penny, sans l'afficher, et le vérifie avant toute écriture.
+    - **Transmission** : le mot de passe passe, comme le jeton, par l'entrée standard de `ssh`, jamais en argument. Il est renvoyé ainsi à chaque commande lancée en root : lecture, écriture, test.
+    - **Fichiers** : les fichiers posés sont en `root:root 0600`, et le script le vérifie.
+    - **Refus** : si sudo refuse, tout s'arrête avant que le jeton soit lu, avec le message de sudo.
+    - **Coffre** : `vw.sh` tourne toujours avec ton utilisateur et reçoit le jeton par l'entrée standard.
+
+    Ça marche aussi si ton shell de connexion sur penny est fish.
+
     Dans le filtrage IP, mets l'IPv4 publique de chez toi **et**, si ton réseau a de l'IPv6, son préfixe `/64` (le script les affiche) : sinon les appels qui partent en IPv6, ceux du pilote compris, sont refusés (erreur 9109). Jamais l'adresse Tailscale (`100.x.x.x`) : Cloudflare ne la voit pas.
 
     Avec le filtrage IP, les appels depuis le Mac peuvent être refusés : par défaut (`--verif auto`), le script vérifie d'abord depuis le Mac, puis reprend toutes les vérifications depuis penny dès que Cloudflare refuse un appel pour cause de filtrage IP (`curl` y lit l'en-tête d'autorisation sur son entrée standard). `--verif penny` va directement sur penny, `--verif mac` n'essaie que le Mac (jeton sans filtrage IP).
@@ -124,9 +138,9 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
     vw.sh ecrire "Cloudflare — jeton KV du pilote Vigie" pilote-vigie "$t" https://dash.cloudflare.com/profile/api-tokens'
     ```
 
-    Une erreur `Failed to link @bitwarden/cli: EEXIST` vient du cache de `bunx` et passe en relançant. Pour le ranger à la main depuis ton Mac, copie-le sans l'afficher : `ssh penny cat /mnt/ssd/claude-work/pilote-cloud/cloudflare-kv.token | tr -d '\n' | pbcopy`.
+    Une erreur `Failed to link @bitwarden/cli: EEXIST` vient du cache de `bunx` et passe en relançant. Pour le ranger à la main depuis ton Mac, copie-le sans l'afficher : `ssh penny cat /mnt/ssd/claude-work/pilote-cloud/cloudflare-kv.token | tr -d '\n' | pbcopy`. Si le dossier est à root, cette commande ne marche pas (le fichier n'est lisible que par root) : copie le jeton au moment où tu le crées dans Cloudflare.
 
-    **Révoquer**, plus tard et seulement si besoin (fuite, penny remplacé, arrêt de Vigie) : Cloudflare → *Jetons API* → le jeton → *Supprimer*, puis `rm` du fichier sur penny.
+    **Révoquer**, plus tard et seulement si besoin (fuite, penny remplacé, arrêt de Vigie) : Cloudflare → *Jetons API* → le jeton → *Supprimer*, puis `rm` du fichier sur penny (`sudo rm` si le dossier est à root).
   - **Vérifier** : après le passage suivant (de 8 h 13 à 21 h 13, heure de Paris), `https://vigie.<ton-domaine>/api/sessions` renvoie un `snapshotAt` récent.
 
   Pour tester l'écran sans le pilote, tu peux écrire un instantané vide à la main :
