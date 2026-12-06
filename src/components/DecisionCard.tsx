@@ -77,12 +77,12 @@ export function DecisionCard({ item, primary, disabled, showProject = true, comp
 
   const send: Send = async (optionId, text, extra = {}) => {
     /* « Modifier » : la réponse envoyée avant attend encore le pilote et reste valable si la nouvelle est refusée. */
-    const keepPrevious = view.phase === 'envoyee' && view.editable;
+    const kept = view.phase === 'envoyee' && view.editable && view.answer ? { status: 'en_attente' as const, ...view.answer } : undefined;
     if (!live) {
       dispatch({ type: 'answer', itemId: item.id, optionId, text, ...extra });
     } else if (extra.undoable) {
       /* Oui/non en un tap (D13) : l'ordre ne part qu'à la fin des 5 s d'annulation. */
-      sender.later(item, optionId, extra.message ?? 'Réponse envoyée.', keepPrevious);
+      sender.later(item, optionId, extra.message ?? 'Réponse envoyée.', kept);
     } else {
       /* « Modifier » : la réponse déjà partie reste valable si la nouvelle est refusée. */
       const previous = editing && view.phase === 'envoyee' && view.answer ? { status: 'en_attente' as const, ...view.answer } : undefined;

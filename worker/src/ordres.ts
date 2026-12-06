@@ -91,7 +91,7 @@ const opt = <K extends string, V>(key: K, value: V | null | undefined): Partial<
 export const TAKEN_TTL_MS = 2 * 3_600_000;
 
 export const ABANDONED_REASON =
-  "Le pilote l'a prise sans la terminer : elle a peut-être été transmise, vérifie avant de répondre à nouveau.";
+  "Le pilote l'a prise sans la terminer : il peut encore la transmettre. Vérifie la session avant de répondre à nouveau.";
 
 /** Limite de `taken_at` en deçà de laquelle un ordre `pris` est abandonné. */
 const takenCutoff = (nowIso: string) => new Date(Date.parse(nowIso) - TAKEN_TTL_MS).toISOString();

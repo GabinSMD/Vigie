@@ -229,7 +229,7 @@ Règles :
 | Envoyée, en attente du pilote | neutre · ↗ · « Envoyée » | Ton choix et ton texte en lecture seule, « Le pilote la transmettra à son prochain passage (vers 15 h) ». Bouton « Modifier » tant que l'ordre n'est pas pris. |
 | Répondu | ok · ✓ · « Répondu » | « Répondu le 26/11 à 14 h 05 : 3 passages verts d'affilée », extrait du texte (2 lignes), « Transmis à la session » ou « Posé sur l'issue #1020 ». |
 | Expirée | bloque · ⨯ · « Pas partie » | « Le pilote ne l'a pas prise avant 17 h 05. » Bouton « Renvoyer » (nouvel ordre, même contenu). |
-| Refusée | bloque · ⨯ · « Refusée » | La raison donnée par le pilote ou le Worker (« décision déjà répondue », « option inconnue »…). |
+| Refusée | bloque · ⨯ · « Refusée » | La raison donnée par le pilote ou le Worker (« décision déjà répondue », « option inconnue »…). Ordre pris puis abandonné (2 h) : la raison dit que le pilote peut encore la transmettre et qu'il faut vérifier la session avant de répondre à nouveau (docs/api-ordres.md). |
 | Hors ligne | inchangé | Actions désactivées, bandeau existant. |
 
 La date « Répondu le … » est celle où le pilote a transmis la réponse (`doneAt`), affichée en heure de Paris.
