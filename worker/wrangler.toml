@@ -1,6 +1,7 @@
 # Worker Vigie : sert l'app (static assets de dist/) et l'API de lecture seule (/api/*), sur un seul nom d'hôte.
-# Les valeurs ci-dessous sont FACTICES : rien n'est déployé tant que tu ne les remplaces pas.
-# Le plus simple : `npm run mise-en-route` à la racine du dépôt les remplace pour toi.
+# Les valeurs ci-dessous sont celles de PRODUCTION, écrites par la mise en route : ne les modifie pas à la main,
+# sinon le Worker pointerait vers une autre base, un autre espace KV ou une autre audience Access.
+# Pour un fork : remplace-les par les tiennes avec `npm run mise-en-route` à la racine du dépôt.
 # Guide pas à pas : docs/mise-en-route.md
 
 name = "vigie-api"
@@ -19,8 +20,8 @@ routes = [
 
 # Cloudflare Access (variables, pas des secrets) : le Worker vérifie le JWT `Cf-Access-Jwt-Assertion`
 # sur /api/ordres avec les clés de ton équipe Access et l'audience de l'application « Vigie ».
-# ACCESS_PILOT_CLIENT_ID : Client ID du jeton de service du pilote. À REMPLACER : la mise en route les écrit (étape ordres).
-# Tant qu'elles sont factices, /api/ordres répond 401 ou 403.
+# ACCESS_PILOT_CLIENT_ID : Client ID du jeton de service du pilote. Valeurs de production, écrites par la mise en route
+# (étape ordres) ; un fork doit les remplacer. Si l'une manque ou reste factice, /api/ordres répond 401 ou 403.
 # ACCESS_ALLOWED_EMAIL (la seule adresse qui peut répondre, D2) n'est PAS ici : c'est un secret Wrangler posé par la
 # mise en route (étape secrets), pour que ton adresse ne soit pas dans ce dépôt public. Ne l'ajoute pas dans [vars] :
 # un même nom ne peut pas être à la fois variable et secret, et le déploiement échouerait.
@@ -40,13 +41,15 @@ run_worker_first = true
 
 [[kv_namespaces]]
 binding = "VIGIE_SNAPSHOT"
-# À REMPLACER : l'identifiant rendu par `npx wrangler kv namespace create VIGIE_SNAPSHOT`.
+# Identifiant de production, écrit par la mise en route ; un fork le remplace par celui de son espace KV
+# (`npx wrangler kv namespace create VIGIE_SNAPSHOT`).
 id = "b81d07e1897b44df8ae8d12cd6ce9ba2"
 
 [[d1_databases]]
 binding = "VIGIE_DB"
 database_name = "vigie"
-# À REMPLACER : l'identifiant rendu par `npx wrangler d1 create vigie` (la mise en route le fait).
+# Identifiant de production, écrit par la mise en route (étape ordres) ; un fork le remplace par celui de sa base
+# (`npx wrangler d1 create vigie`).
 database_id = "0d7babf5-8b37-42b3-aa8c-41938fd79f34"
 # Tables des ordres et du journal : `npx wrangler d1 migrations apply vigie --remote`.
 migrations_dir = "migrations"
