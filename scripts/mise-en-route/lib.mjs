@@ -380,6 +380,62 @@ export function secretAction({ present, replace, available }) {
  */
 export const replacePilotToken = ({ from, pilotFile }) => from === 'secrets' || Boolean(pilotFile && !pilotFile.pilotToken);
 
+/** Secrets du Worker posés à l'étape « secrets », dans l'ordre. */
+export const WORKER_SECRETS = Object.freeze(['GITHUB_APP_ID', 'GITHUB_APP_PRIVATE_KEY', 'GITHUB_INSTALLATIONS', 'ACCESS_ALLOWED_EMAIL', 'PILOT_TOKEN']);
+
+/**
+ * Table des décisions de l'étape « secrets » : pour chaque secret du Worker, l'action de `secretAction`.
+ * - `present` : noms des secrets déjà posés (`wrangler secret list`) ;
+ * - `known` : valeurs encore connues ici (`appId`, `privateKey`, `installations`, `email`) ; l'état et les .pem
+ *   disparaissent au nettoyage, une reprise avec `--from` ne les a plus ;
+ * - `pilotFile` : contenu de `.vigie-setup/pilote.json`, ou `null` ;
+ * - `dry` : simulation, toute valeur est supposée connue.
+ * ACCESS_ALLOWED_EMAIL est reposée à chaque passage tant que l'adresse est connue (suivre un changement d'adresse) ;
+ * PILOT_TOKEN est généré ici, toujours disponible, et remplacé selon `replacePilotToken`.
+ */
+export function secretPlan({ from = null, present = [], known = {}, pilotFile = null, dry = false }) {
+  const rows = {
+    GITHUB_APP_ID: { available: known.appId },
+    GITHUB_APP_PRIVATE_KEY: { available: known.privateKey },
+    GITHUB_INSTALLATIONS: { available: known.installations },
+    ACCESS_ALLOWED_EMAIL: { available: known.email, replace: Boolean(known.email) || from === 'secrets' },
+    PILOT_TOKEN: { available: true, replace: replacePilotToken({ from, pilotFile }) },
+  };
+  return Object.fromEntries(
+    WORKER_SECRETS.map((name) => {
+      const row = rows[name];
+      const action = secretAction({ present: present.includes(name), replace: row.replace ?? from === 'secrets', available: Boolean(row.available) || dry });
+      return [name, action];
+    }),
+  );
+}
+
+/** Fichiers de `.vigie-setup/` (le dossier est ignoré par git). */
+export const SETUP_FILES = Object.freeze({ state: 'etat.json', pemPkcs1: 'github-app.pem', pemPkcs8: 'github-app-pkcs8.pem', pilot: 'pilote.json' });
+
+/**
+ * Nettoyage : faut-il demander quoi faire des identifiants du pilote, et que supprimer de `.vigie-setup/` ?
+ * - identifiants présents, terminal : on demande (`afficher` ou `jeter`), puis tout le dossier part ;
+ * - identifiants présents, sans terminal : rien à demander, `pilote.json` est gardé (droits 0600) pour une
+ *   relance avec `--from nettoyage` ; l'état et les .pem partent ;
+ * - sinon (ou en simulation) : tout le dossier part.
+ * `remove` vaut `'tout'` (le dossier) ou la liste des fichiers à supprimer.
+ */
+export function cleanupPlan({ pilotFile, interactive, dry = false }) {
+  if (!pilotFile || dry) return { askPilot: false, remove: 'tout' };
+  if (interactive) return { askPilot: true, remove: 'tout' };
+  return { askPilot: false, remove: [SETUP_FILES.state, SETUP_FILES.pemPkcs1, SETUP_FILES.pemPkcs8] };
+}
+
+/**
+ * Rappel au lancement : des identifiants du pilote restés sur le disque (nettoyage sans terminal) ne sont lisibles
+ * nulle part ailleurs. Rien à rappeler quand on reprend justement au nettoyage.
+ */
+export function pilotFileReminder({ pilotFile, from = null }) {
+  if (!pilotFile || from === 'nettoyage') return null;
+  return 'Identifiants du pilote encore sur le disque (.vigie-setup/pilote.json) : relance « npm run mise-en-route -- --from nettoyage » dans un terminal pour les afficher.';
+}
+
 /**
  * Réponse au nettoyage pour les identifiants du pilote : `afficher`, `jeter` (confirmé, ils seront perdus),
  * ou `null` (Entrée seule, ou autre chose) : on redemande, car ils ne sont lisibles nulle part ailleurs.
