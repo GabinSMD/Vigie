@@ -93,6 +93,8 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
   - **Quand l'étape s'active** : dès que le jeton est posé (ci-dessous). L'étape est dans les consignes du pilote, sur `main` de homelab-config.
   - **Ce que tu dois poser sur penny** : un jeton d'API Cloudflare avec la permission « Workers KV Storage : Edit » dans `/mnt/ssd/claude-work/pilote-cloud/cloudflare-kv.token` (`chmod 600`, copie dans Vaultwarden), et l'identifiant de ton compte Cloudflare dans `/mnt/ssd/claude-work/pilote-cloud/cloudflare-account.id`. Cloudflare ne permet pas de limiter ce jeton à un seul espace KV : il peut écrire dans tous les KV du compte. Tant que ces fichiers manquent, le pilote saute l'étape sans rien signaler, et l'app dit « Le pilote n'a pas encore écrit d'instantané ».
 
+    **Outils requis sur penny** : `jq` et `python3` (ce dernier pour la normalisation NFKC du filtre des secrets). Sans `python3`, le script refuse d'écrire plutôt que de filtrer moins, avec l'erreur « python3 absent » ; sans `jq`, il ne peut ni vérifier ni répondre. Un jeton mal formé (autre chose que 20 à 200 lettres, chiffres, `_` ou `-`) donne « jeton illisible ». Contrairement à « jeton absent », ces échecs sont notifiés à chaque passage (« instantané Vigie en échec : <erreur> »).
+
     **Le plus simple** : le script `npm run jeton-pilote` (#34), depuis ton Mac, à la racine du dépôt (avec `ssh penny` qui marche) :
 
     ```sh
