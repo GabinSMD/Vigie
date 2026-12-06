@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HashRouter } from 'react-router-dom';
 import { vi } from 'vitest';
@@ -796,12 +796,48 @@ describe('Décisions en données réelles', () => {
     const { sent } = stubApi(() => reply(409, { error: 'deja_transmise', message: 'Déjà transmise : le pilote a pris ta réponse.' }));
     await changeYesNo();
     expect(sent).toEqual([{ type: 'repondre', projectId: 'vigie', decisionId: '7-garder-theme', optionId: 'non' }]);
-    expect(await screen.findByText('Pas modifiée : Déjà transmise : le pilote a pris ta réponse.')).toBeInTheDocument();
+    // L'état de la carte d'abord : sans le correctif, c'est lui qui casse (réponse rouverte, « Modifier »).
+    await waitFor(() => expect(card('On garde le thème sombre ?')).toHaveTextContent('Le pilote est en train de la transmettre.'));
     const after = card('On garde le thème sombre ?');
     expect(within(after).getByText('Envoyée')).toBeInTheDocument();
     expect(after).toHaveTextContent('Ton choix : Oui');
-    expect(after).toHaveTextContent('Le pilote est en train de la transmettre.');
     expect(within(after).queryByRole('button', { name: /Modifier|Répondre à nouveau/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Pas modifiée : Déjà transmise : le pilote a pris ta réponse.')).toBeInTheDocument();
+  });
+
+  it('oui/non modifié deux fois en 5 s, 409 sans réponse jointe : la réponse prise est celle du Worker, pas la locale', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const { sent } = stubApi(() => reply(409, { error: 'deja_transmise', message: 'Déjà transmise : le pilote a pris ta réponse.' }));
+    renderLive({ ...decisions, decisions: [yesNoPending] });
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Modifier' }));
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Non' }));
+    // Pendant les 5 s : « Non » n'est pas parti, puis on revient à « Oui ».
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Modifier' }));
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Oui' }));
+    await act(async () => {
+      vi.advanceTimersByTime(5100);
+    });
+    expect(sent).toEqual([{ type: 'repondre', projectId: 'vigie', decisionId: '7-garder-theme', optionId: 'oui' }]);
+    await waitFor(() => expect(card('On garde le thème sombre ?')).toHaveTextContent('Le pilote est en train de la transmettre.'));
+    expect(card('On garde le thème sombre ?')).toHaveTextContent('Ton choix : Oui');
+    expect(card('On garde le thème sombre ?')).not.toHaveTextContent('Ton choix : Non');
+  });
+
+  it('oui/non répondu puis modifié pendant les 5 s, 409 sans réponse jointe : « Refusée », pas une réponse jamais partie', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const { sent } = stubApi(() => reply(409, { error: 'deja_transmise', message: 'Déjà transmise : le pilote a pris ta réponse.' }));
+    renderLive({ ...decisions, decisions: [yesNo] });
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Oui' }));
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Modifier' }));
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Non' }));
+    await act(async () => {
+      vi.advanceTimersByTime(5100);
+    });
+    expect(sent).toEqual([{ type: 'repondre', projectId: 'vigie', decisionId: '7-garder-theme', optionId: 'non' }]);
+    await waitFor(() => expect(within(card('On garde le thème sombre ?')).getByText('Refusée')).toBeInTheDocument());
+    expect(screen.queryByText(/Pas modifiée/)).not.toBeInTheDocument();
   });
 
   it('oui/non modifié, 409 avec la réponse jointe : même message « Pas modifiée : » que « Modifier »', async () => {

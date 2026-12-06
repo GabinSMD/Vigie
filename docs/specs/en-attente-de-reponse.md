@@ -266,7 +266,7 @@ Relève de l'étape 2 de la note de conception (ordres sans risque, via la file)
 1. Identité Access valide.
 2. La décision existe, est en attente et appartient au projet ; `optionId` fait partie de ses options ; texte présent si `freeText: obligatoire`, absent si `non`.
 3. `text` : 2000 caractères au plus, texte brut (aucun rendu Markdown ou HTML ailleurs qu'en texte échappé), et **filtre de secrets** (§ 7) : refus 422 avec le message de l'écran.
-4. Une seule réponse active par décision : un nouvel envoi remplace l'ordre `en_attente` (bouton « Modifier ») ; après `pris`, refus 409 « Déjà transmise ».
+4. Une seule réponse active par décision : un nouvel envoi remplace l'ordre `en_attente` (bouton « Modifier ») ; après `pris`, refus 409 « Déjà transmise », sauf si l'ordre est abandonné depuis 2 h (§ 3.3) : il passe alors à `refuse` et la nouvelle réponse part.
 5. L'ordre est écrit dans D1 et recopié dans le journal (qui, quoi, quand, résultat).
 
 ### 4.3 Expiration
