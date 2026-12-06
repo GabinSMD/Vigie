@@ -25,9 +25,9 @@ routes = [
 # mise en route (étape secrets), pour que ton adresse ne soit pas dans ce dépôt public. Ne l'ajoute pas dans [vars] :
 # un même nom ne peut pas être à la fois variable et secret, et le déploiement échouerait.
 [vars]
-ACCESS_TEAM_DOMAIN = "a-remplacer.cloudflareaccess.com"
-ACCESS_AUD = "a-remplacer"
-ACCESS_PILOT_CLIENT_ID = "a-remplacer.access"
+ACCESS_TEAM_DOMAIN = "gabin-simond.cloudflareaccess.com"
+ACCESS_AUD = "f8378d9ac57efcc9c06e097efc144c6e2617a0c8e64efd3aeb36bdcee4240d24"
+ACCESS_PILOT_CLIENT_ID = "05728b01ad817971579f8e9389318f2e.access"
 
 # Garde routes, workers_dev, etc. AU-DESSUS de [vars] et de [assets] : en TOML, une clé placée dessous irait dans [assets].
 # L'app est construite dans ../dist (`npm run build` à la racine, avec VITE_API_URL=/).
@@ -47,7 +47,7 @@ id = "b81d07e1897b44df8ae8d12cd6ce9ba2"
 binding = "VIGIE_DB"
 database_name = "vigie"
 # À REMPLACER : l'identifiant rendu par `npx wrangler d1 create vigie` (la mise en route le fait).
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "0d7babf5-8b37-42b3-aa8c-41938fd79f34"
 # Tables des ordres et du journal : `npx wrangler d1 migrations apply vigie --remote`.
 migrations_dir = "migrations"
 

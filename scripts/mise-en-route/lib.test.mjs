@@ -53,7 +53,11 @@ const config = JSON.parse(readFileSync(join(ROOT, 'config', 'projets.json'), 'ut
 // Le fichier du dépôt porte la configuration de production après la mise en route :
 // les tests repartent de sa structure réelle, avec les valeurs factices remises.
 const repoToml = readFileSync(join(ROOT, 'worker', 'wrangler.toml'), 'utf8');
-const toml = setDomain(setKvId(setD1Id(repoToml, PLACEHOLDER_D1_ID), PLACEHOLDER_KV_ID), 'vigie.example.org', 'example.org');
+const PLACEHOLDER_VARS = { ACCESS_TEAM_DOMAIN: 'a-remplacer.cloudflareaccess.com', ACCESS_AUD: 'a-remplacer', ACCESS_PILOT_CLIENT_ID: 'a-remplacer.access' };
+const toml = Object.entries(PLACEHOLDER_VARS).reduce(
+  (text, [key, value]) => setVar(text, key, value),
+  setDomain(setKvId(setD1Id(repoToml, PLACEHOLDER_D1_ID), PLACEHOLDER_KV_ID), 'vigie.example.org', 'example.org'),
+);
 
 describe('options', () => {
   it('lit --dry-run et --from (nom ou numéro)', () => {
@@ -200,9 +204,18 @@ describe('wrangler.toml', () => {
     expect(host.endsWith(`.${zone}`)).toBe(true);
   });
 
+  it('lit une base D1 et des variables Access valides dans le fichier du dépôt (factices ou de production)', () => {
+    expect(readD1Id(repoToml)).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+    expect(readVar(repoToml, 'ACCESS_TEAM_DOMAIN')).toMatch(/^[a-z0-9-]+\.cloudflareaccess\.com$/);
+    expect(readVar(repoToml, 'ACCESS_AUD')).toMatch(/^[\w-]+$/);
+    expect(readVar(repoToml, 'ACCESS_PILOT_CLIENT_ID')).toMatch(/^[\w-]+\.access$/);
+  });
+
   it('remet les valeurs factices', () => {
     expect(readKvId(toml)).toBe(PLACEHOLDER_KV_ID);
     expect(readDomain(toml)).toEqual({ host: 'vigie.example.org', zone: 'example.org' });
+    expect(readD1Id(toml)).toBe(PLACEHOLDER_D1_ID);
+    for (const [key, value] of Object.entries(PLACEHOLDER_VARS)) expect(readVar(toml, key)).toBe(value);
   });
 
   it('remplace l\'id du KV et le domaine sans toucher au reste', () => {
@@ -225,11 +238,7 @@ describe('wrangler.toml', () => {
     expect(readKvId(next)).toBe('abcdef0123456789abcdef0123456789');
   });
 
-  it('base D1 et variables Access : valeurs factices dans le dépôt, remplacées sans toucher au reste', () => {
-    expect(readD1Id(repoToml)).toBe(PLACEHOLDER_D1_ID);
-    expect(readVar(repoToml, 'ACCESS_TEAM_DOMAIN')).toBe('a-remplacer.cloudflareaccess.com');
-    expect(readVar(repoToml, 'ACCESS_AUD')).toBe('a-remplacer');
-    expect(readVar(repoToml, 'ACCESS_PILOT_CLIENT_ID')).toBe('a-remplacer.access');
+  it('base D1 et variables Access : remplacées sans toucher au reste', () => {
     const id = '12345678-90ab-cdef-1234-567890abcdef';
     const next = setVar(setVar(setD1Id(toml, id), 'ACCESS_TEAM_DOMAIN', 'equipe.cloudflareaccess.com'), 'ACCESS_AUD', 'abc123def');
     expect(readD1Id(next)).toBe(id);
