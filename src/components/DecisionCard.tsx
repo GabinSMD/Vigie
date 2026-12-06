@@ -76,16 +76,21 @@ export function DecisionCard({ item, primary, disabled, showProject = true, comp
   const showForm = view.phase === 'attente' || editing !== null;
 
   const send: Send = async (optionId, text, extra = {}) => {
-    /* « Modifier » : la réponse envoyée avant attend encore le pilote et reste valable si la nouvelle est refusée. */
-    const keepPrevious = view.phase === 'envoyee' && view.editable;
+    /*
+     * « Modifier » : la réponse envoyée avant attend encore le pilote et reste valable si la nouvelle est refusée.
+     * On la lit sans la réponse locale : pendant les 5 s d'annulation d'un oui/non, celle-ci n'est pas encore partie.
+     */
+    const workerView = viewOf({ answers: {}, ordres: state.ordres }, item);
+    const kept =
+      workerView.phase === 'envoyee' && workerView.editable && workerView.answer ? { status: 'en_attente' as const, ...workerView.answer } : undefined;
     if (!live) {
       dispatch({ type: 'answer', itemId: item.id, optionId, text, ...extra });
     } else if (extra.undoable) {
       /* Oui/non en un tap (D13) : l'ordre ne part qu'à la fin des 5 s d'annulation. */
-      sender.later(item, optionId, extra.message ?? 'Réponse envoyée.', keepPrevious);
+      sender.later(item, optionId, extra.message ?? 'Réponse envoyée.', kept);
     } else {
       /* « Modifier » : la réponse déjà partie reste valable si la nouvelle est refusée. */
-      const previous = editing && view.phase === 'envoyee' && view.answer ? { status: 'en_attente' as const, ...view.answer } : undefined;
+      const previous = editing ? kept : undefined;
       const result = await sender.now(item, optionId, text, extra.message, previous);
       if (result.kind === 'error') return result.message;
     }

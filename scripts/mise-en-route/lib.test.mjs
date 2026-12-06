@@ -7,7 +7,9 @@ import {
   APP_PERMISSIONS,
   PLACEHOLDER_D1_ID,
   PLACEHOLDER_KV_ID,
+  SETUP_FILES,
   STEPS,
+  WORKER_SECRETS,
   accessAppBody,
   accessAppUpToDate,
   accessVerdict,
@@ -16,6 +18,7 @@ import {
   appServiceTokenId,
   buildManifest,
   checkDomain,
+  cleanupPlan,
   compareRepos,
   defaultZone,
   findAccessApp,
@@ -32,6 +35,7 @@ import {
   parseJsonArray,
   parseWhoamiAccounts,
   pilotCredentialsChoice,
+  pilotFileReminder,
   readD1Id,
   readDomain,
   readKvId,
@@ -40,6 +44,7 @@ import {
   replacePilotToken,
   sameState,
   secretAction,
+  secretPlan,
   setD1Id,
   setDomain,
   setKvId,
@@ -341,6 +346,69 @@ describe('secrets et identifiants du pilote (reprise après le nettoyage)', () =
     expect(replacePilotToken({ from: 'ordres', pilotFile: { clientId: 'a', clientSecret: 'b', pilotToken: 'c' } })).toBe(false);
     expect(replacePilotToken({ from: 'ordres', pilotFile: null })).toBe(false);
     expect(replacePilotToken({ from: null, pilotFile: null })).toBe(false);
+  });
+
+  /* Après le nettoyage, l'état et les .pem ont disparu : une reprise ne connaît plus les valeurs GitHub. */
+  const allPresent = [...WORKER_SECRETS];
+
+  it('--from ordres : nouveau jeton de service, PILOT_TOKEN et adresse reposés, secrets GitHub gardés', () => {
+    expect(
+      secretPlan({ from: 'ordres', present: allPresent, known: { email: true }, pilotFile: { clientId: 'id', clientSecret: 'secret' } }),
+    ).toEqual({
+      GITHUB_APP_ID: 'keep',
+      GITHUB_APP_PRIVATE_KEY: 'keep',
+      GITHUB_INSTALLATIONS: 'keep',
+      ACCESS_ALLOWED_EMAIL: 'put',
+      PILOT_TOKEN: 'put',
+    });
+  });
+
+  it('--from secrets : seul PILOT_TOKEN est refait, les secrets dont la valeur a disparu sont gardés', () => {
+    expect(secretPlan({ from: 'secrets', present: allPresent, known: {}, pilotFile: null })).toEqual({
+      GITHUB_APP_ID: 'keep-unavailable',
+      GITHUB_APP_PRIVATE_KEY: 'keep-unavailable',
+      GITHUB_INSTALLATIONS: 'keep-unavailable',
+      ACCESS_ALLOWED_EMAIL: 'keep-unavailable',
+      PILOT_TOKEN: 'put',
+    });
+  });
+
+  it('première mise en route : tout est posé ; une valeur ni posée ni connue est signalée', () => {
+    const known = { appId: true, privateKey: true, installations: true, email: true };
+    expect(Object.values(secretPlan({ present: [], known }))).toEqual(['put', 'put', 'put', 'put', 'put']);
+    expect(secretPlan({ present: [], known: { ...known, privateKey: false } }).GITHUB_APP_PRIVATE_KEY).toBe('missing');
+    expect(secretPlan({ present: [], known: {}, dry: true }).GITHUB_APP_PRIVATE_KEY).toBe('put');
+    /* Relance sans --from, tout déjà posé : rien n'est refait, sauf l'adresse encore connue. */
+    expect(secretPlan({ present: allPresent, known, pilotFile: null })).toMatchObject({ GITHUB_APP_ID: 'keep', ACCESS_ALLOWED_EMAIL: 'put', PILOT_TOKEN: 'keep' });
+  });
+
+  it('nettoyage sans terminal : pilote.json gardé, l’état et les .pem supprimés, puis rappel au lancement suivant', () => {
+    const plan = cleanupPlan({ pilotFile: true, interactive: false });
+    expect(plan).toEqual({ askPilot: false, remove: [SETUP_FILES.state, SETUP_FILES.pemPkcs1, SETUP_FILES.pemPkcs8] });
+    expect(plan.remove).not.toContain(SETUP_FILES.pilot);
+    /* Après ce nettoyage : pilote.json reste, etat.json est parti. */
+    expect(pilotFileReminder({ pilotFile: true, stateFile: false, from: null })).toMatch(/--from nettoyage/);
+    /* Toute reprise avec --from (nettoyage compris) : on sait déjà où l'on reprend, pas de rappel. */
+    expect(pilotFileReminder({ pilotFile: true, stateFile: false, from: 'ordres' })).toBeNull();
+    expect(pilotFileReminder({ pilotFile: true, stateFile: false, from: 'secrets' })).toBeNull();
+    expect(pilotFileReminder({ pilotFile: true, stateFile: false, from: 'nettoyage' })).toBeNull();
+    /* Rien n'est resté : pas de rappel. */
+    expect(pilotFileReminder({ pilotFile: false, stateFile: false, from: null })).toBeNull();
+  });
+
+  it('mise en route interrompue après « ordres » (pilote.json et etat.json présents) : pas de rappel du nettoyage', () => {
+    /* Sinon « --from nettoyage » sauterait deploiement et secrets : PILOT_TOKEN jamais posé (#87). */
+    expect(pilotFileReminder({ pilotFile: true, stateFile: true, from: null })).toBeNull();
+    expect(pilotFileReminder({ pilotFile: true, stateFile: true, from: 'deploiement' })).toBeNull();
+    expect(pilotFileReminder({ pilotFile: true, stateFile: true, from: 'nettoyage' })).toBeNull();
+    /* Paramètre oublié : prudence, pas de rappel. */
+    expect(pilotFileReminder({ pilotFile: true, from: null })).toBeNull();
+  });
+
+  it('nettoyage avec terminal, sans identifiants ou en simulation : tout le dossier part', () => {
+    expect(cleanupPlan({ pilotFile: true, interactive: true })).toEqual({ askPilot: true, remove: 'tout' });
+    expect(cleanupPlan({ pilotFile: false, interactive: false })).toEqual({ askPilot: false, remove: 'tout' });
+    expect(cleanupPlan({ pilotFile: true, interactive: false, dry: true })).toEqual({ askPilot: false, remove: 'tout' });
   });
 
   it('nettoyage : Entrée seule ne jette pas les identifiants du pilote, il faut « afficher » ou « jeter »', () => {

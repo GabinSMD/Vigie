@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HashRouter } from 'react-router-dom';
 import { vi } from 'vitest';
@@ -636,8 +636,6 @@ describe('Décisions en données réelles', () => {
     expect(within(after).getByRole('button', { name: 'Modifier' })).toBeEnabled();
   });
 
-  /* 409 sans réponse jointe (Worker plus ancien) : le repli ci-dessus ; avec réponse jointe : les tests plus bas. */
-
   it('refus du Worker (404) : « Refusée » avec sa raison, puis « Répondre à nouveau »', async () => {
     const user = userEvent.setup();
     stubApi(() => reply(404, { error: 'decision_inconnue', message: 'Décision introuvable : elle a peut-être été retirée ou close entre-temps.' }));
@@ -651,6 +649,37 @@ describe('Décisions en données réelles', () => {
     expect(refused).toHaveTextContent('Décision introuvable');
     expect(refused).not.toHaveTextContent('Texte qui ne sera pas gardé');
     expect(within(refused).getByRole('button', { name: 'Répondre à nouveau' })).toBeEnabled();
+  });
+
+  it('409 sans réponse jointe (Worker plus ancien) : « Refusée » avec sa raison, puis « Répondre à nouveau »', async () => {
+    const user = userEvent.setup();
+    stubApi(() => reply(409, { error: 'deja_repondue', message: 'Déjà répondue : le pilote a transmis une réponse.' }));
+    renderLive(decisions);
+    const c = card('Quel nom pour la page ?');
+    await user.click(within(c).getAllByRole('radio')[0]!);
+    await user.click(within(c).getByRole('button', { name: 'Envoyer' }));
+    const refused = (await screen.findByText('Refusée')).closest('article') as HTMLElement;
+    expect(refused).toHaveTextContent('Déjà répondue : le pilote a transmis une réponse.');
+    expect(within(refused).getByRole('button', { name: 'Répondre à nouveau' })).toBeEnabled();
+  });
+
+  it('ordre pris puis abandonné : « Refusée » dit que le pilote peut encore la transmettre, et une nouvelle réponse part', async () => {
+    const user = userEvent.setup();
+    const { sent } = stubApi();
+    const reason = "Le pilote l'a prise sans la terminer : il peut encore la transmettre. Vérifie la session avant de répondre à nouveau.";
+    renderLive({
+      ...decisions,
+      decisions: [{ ...decision, answer: { id: 'ord_A', status: 'refuse', optionId: 'b', createdAt: '2026-11-24T10:00:00Z', expiresAt: '2026-11-24T13:00:00Z', reason } }],
+    });
+    const c = card('Quel nom pour la page ?');
+    expect(within(c).getByText('Refusée')).toBeInTheDocument();
+    expect(c).toHaveTextContent(reason);
+    await user.click(within(c).getByRole('button', { name: 'Répondre à nouveau' }));
+    const again = card('Quel nom pour la page ?');
+    await user.click(within(again).getByRole('radio', { name: /Tableau/ }));
+    await user.click(within(again).getByRole('button', { name: 'Envoyer' }));
+    expect(sent).toEqual([{ type: 'repondre', projectId: 'vigie', decisionId: '5-choix-nom', optionId: 'a' }]);
+    expect(await within(card('Quel nom pour la page ?')).findByText(/Ton choix/)).toHaveTextContent('Ton choix : Tableau');
   });
 
   const pendingAnswer = { id: 'ord_A', status: 'en_attente' as const, optionId: 'b', text: 'Plus parlant.', createdAt: '2026-11-24T14:00:00Z', expiresAt: '2026-11-24T17:00:00Z' };
@@ -747,6 +776,89 @@ describe('Décisions en données réelles', () => {
     });
     expect(await screen.findByText("Réseau indisponible : ta réponse n'est pas partie. Réessaie.")).toBeInTheDocument();
     expect(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Oui' })).toBeInTheDocument();
+  });
+
+  const yesNoPending = { ...yesNo, answer: { id: 'ord_Y', status: 'en_attente' as const, optionId: 'oui', createdAt: '2026-11-24T14:00:00Z', expiresAt: '2026-11-24T17:00:00Z' } };
+
+  /** Oui/non déjà envoyé (« Oui ») puis modifié en « Non » ; l'ordre part au bout des 5 s. */
+  async function changeYesNo() {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderLive({ ...decisions, decisions: [yesNoPending] });
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Modifier' }));
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Non' }));
+    await act(async () => {
+      vi.advanceTimersByTime(5100);
+    });
+  }
+
+  it('oui/non modifié, 409 « Déjà transmise » sans réponse jointe : l’ancienne réponse s’affiche prise par le pilote', async () => {
+    const { sent } = stubApi(() => reply(409, { error: 'deja_transmise', message: 'Déjà transmise : le pilote a pris ta réponse.' }));
+    await changeYesNo();
+    expect(sent).toEqual([{ type: 'repondre', projectId: 'vigie', decisionId: '7-garder-theme', optionId: 'non' }]);
+    // L'état de la carte d'abord : sans le correctif, c'est lui qui casse (réponse rouverte, « Modifier »).
+    await waitFor(() => expect(card('On garde le thème sombre ?')).toHaveTextContent('Le pilote est en train de la transmettre.'));
+    const after = card('On garde le thème sombre ?');
+    expect(within(after).getByText('Envoyée')).toBeInTheDocument();
+    expect(after).toHaveTextContent('Ton choix : Oui');
+    expect(within(after).queryByRole('button', { name: /Modifier|Répondre à nouveau/ })).not.toBeInTheDocument();
+    expect(screen.getByText('Pas modifiée : Déjà transmise : le pilote a pris ta réponse.')).toBeInTheDocument();
+  });
+
+  it('oui/non modifié deux fois en 5 s, 409 sans réponse jointe : la réponse prise est celle du Worker, pas la locale', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const { sent } = stubApi(() => reply(409, { error: 'deja_transmise', message: 'Déjà transmise : le pilote a pris ta réponse.' }));
+    renderLive({ ...decisions, decisions: [yesNoPending] });
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Modifier' }));
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Non' }));
+    // Pendant les 5 s : « Non » n'est pas parti, puis on revient à « Oui ».
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Modifier' }));
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Oui' }));
+    await act(async () => {
+      vi.advanceTimersByTime(5100);
+    });
+    expect(sent).toEqual([{ type: 'repondre', projectId: 'vigie', decisionId: '7-garder-theme', optionId: 'oui' }]);
+    await waitFor(() => expect(card('On garde le thème sombre ?')).toHaveTextContent('Le pilote est en train de la transmettre.'));
+    expect(card('On garde le thème sombre ?')).toHaveTextContent('Ton choix : Oui');
+    expect(card('On garde le thème sombre ?')).not.toHaveTextContent('Ton choix : Non');
+  });
+
+  it('oui/non répondu puis modifié pendant les 5 s, 409 sans réponse jointe : « Refusée », pas une réponse jamais partie', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const { sent } = stubApi(() => reply(409, { error: 'deja_transmise', message: 'Déjà transmise : le pilote a pris ta réponse.' }));
+    renderLive({ ...decisions, decisions: [yesNo] });
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Oui' }));
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Modifier' }));
+    await user.click(within(card('On garde le thème sombre ?')).getByRole('button', { name: 'Non' }));
+    await act(async () => {
+      vi.advanceTimersByTime(5100);
+    });
+    expect(sent).toEqual([{ type: 'repondre', projectId: 'vigie', decisionId: '7-garder-theme', optionId: 'non' }]);
+    await waitFor(() => expect(within(card('On garde le thème sombre ?')).getByText('Refusée')).toBeInTheDocument());
+    expect(screen.queryByText(/Pas modifiée/)).not.toBeInTheDocument();
+  });
+
+  it('oui/non modifié, 409 avec la réponse jointe : même message « Pas modifiée : » que « Modifier »', async () => {
+    stubApi(() =>
+      reply(409, { error: 'deja_transmise', message: 'Déjà transmise : le pilote a pris ta réponse.', answer: { ...yesNoPending.answer, status: 'pris' } }),
+    );
+    await changeYesNo();
+    expect(await screen.findByText('Pas modifiée : Déjà transmise : le pilote a pris ta réponse.')).toBeInTheDocument();
+    expect(card('On garde le thème sombre ?')).toHaveTextContent('Ton choix : Oui');
+  });
+
+  it('oui/non modifié, refusé en 422 : la carte retombe sur l’ancienne réponse, modifiable', async () => {
+    stubApi(() => reply(422, { error: 'option_inconnue', message: 'Option inconnue : la question a changé, réponds à nouveau.' }));
+    await changeYesNo();
+    expect(
+      await screen.findByText('Option inconnue : la question a changé, réponds à nouveau. Ta réponse envoyée avant reste valable.'),
+    ).toBeInTheDocument();
+    const after = card('On garde le thème sombre ?');
+    expect(within(after).getByText('Envoyée')).toBeInTheDocument();
+    expect(after).toHaveTextContent('Ton choix : Oui');
+    expect(within(after).getByRole('button', { name: 'Modifier' })).toBeEnabled();
   });
 
   it('expirée : l’heure vient de expiresAt, et « Renvoyer » dépose un nouvel ordre', async () => {

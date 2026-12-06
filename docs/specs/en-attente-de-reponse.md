@@ -229,7 +229,7 @@ Règles :
 | Envoyée, en attente du pilote | neutre · ↗ · « Envoyée » | Ton choix et ton texte en lecture seule, « Le pilote la transmettra à son prochain passage (vers 15 h) ». Bouton « Modifier » tant que l'ordre n'est pas pris. |
 | Répondu | ok · ✓ · « Répondu » | « Répondu le 26/11 à 14 h 05 : 3 passages verts d'affilée », extrait du texte (2 lignes), « Transmis à la session » ou « Posé sur l'issue #1020 ». |
 | Expirée | bloque · ⨯ · « Pas partie » | « Le pilote ne l'a pas prise avant 17 h 05. » Bouton « Renvoyer » (nouvel ordre, même contenu). |
-| Refusée | bloque · ⨯ · « Refusée » | La raison donnée par le pilote ou le Worker (« décision déjà répondue », « option inconnue »…). |
+| Refusée | bloque · ⨯ · « Refusée » | La raison donnée par le pilote ou le Worker (« décision déjà répondue », « option inconnue »…). Ordre pris puis abandonné (2 h) : la raison dit que le pilote peut encore la transmettre et qu'il faut vérifier la session avant de répondre à nouveau (docs/api-ordres.md). |
 | Hors ligne | inchangé | Actions désactivées, bandeau existant. |
 
 La date « Répondu le … » est celle où le pilote a transmis la réponse (`doneAt`), affichée en heure de Paris.
@@ -268,7 +268,7 @@ Relève de l'étape 2 de la note de conception (ordres sans risque, via la file)
 1. Identité Access valide.
 2. La décision existe, est en attente et appartient au projet ; `optionId` fait partie de ses options ; texte présent si `freeText: obligatoire`, absent si `non`.
 3. `text` : 2000 caractères au plus, texte brut (aucun rendu Markdown ou HTML ailleurs qu'en texte échappé), et **filtre de secrets** (§ 7) : refus 422 avec le message de l'écran.
-4. Une seule réponse active par décision : un nouvel envoi remplace l'ordre `en_attente` (bouton « Modifier ») ; après `pris`, refus 409 « Déjà transmise ».
+4. Une seule réponse active par décision : un nouvel envoi remplace l'ordre `en_attente` (bouton « Modifier ») ; après `pris`, refus 409 « Déjà transmise », sauf si l'ordre est abandonné depuis 2 h (§ 3.3) : il passe alors à `refuse` et la nouvelle réponse part.
 5. L'ordre est écrit dans D1 et recopié dans le journal (qui, quoi, quand, résultat).
 
 ### 4.3 Expiration

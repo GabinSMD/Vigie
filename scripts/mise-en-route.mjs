@@ -14,6 +14,10 @@ import { fileURLToPath } from 'node:url';
 import {
   STEPS,
   PILOT_SERVICE_TOKEN,
+  SETUP_FILES,
+  cleanupPlan,
+  pilotFileReminder,
+  secretPlan,
   PLACEHOLDER_D1_ID,
   PLACEHOLDER_KV_ID,
   accessAppBody,
@@ -46,9 +50,7 @@ import {
   readKvId,
   readVar,
   removeVar,
-  replacePilotToken,
   sameState,
-  secretAction,
   setD1Id,
   setDomain,
   setKvId,
@@ -61,11 +63,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const WORKER = join(ROOT, 'worker');
 const TOML = join(WORKER, 'wrangler.toml');
 const SETUP = join(ROOT, '.vigie-setup');
-const STATE_FILE = join(SETUP, 'etat.json');
-const PEM_PKCS1 = join(SETUP, 'github-app.pem');
-const PEM_PKCS8 = join(SETUP, 'github-app-pkcs8.pem');
+const STATE_FILE = join(SETUP, SETUP_FILES.state);
+const PEM_PKCS1 = join(SETUP, SETUP_FILES.pemPkcs1);
+const PEM_PKCS8 = join(SETUP, SETUP_FILES.pemPkcs8);
 /** Identifiants du pilote (jeton de service Access + PILOT_TOKEN), affichés une fois au nettoyage. */
-const PILOT_FILE = join(SETUP, 'pilote.json');
+const PILOT_FILE = join(SETUP, SETUP_FILES.pilot);
 const WORKER_NAME = 'vigie-api';
 const GH = 'https://api.github.com';
 const CF = 'https://api.cloudflare.com/client/v4';
@@ -696,33 +698,30 @@ async function stepSecrets(state) {
     if (list.code === 0) present = parseJsonArray(list.out).map((s) => s.name);
   }
   const pilotFile = existsSync(PILOT_FILE) ? JSON.parse(await readFile(PILOT_FILE, 'utf8')) : null;
-  // Chaque secret : sa valeur si elle est encore connue ici (l'état et les .pem disparaissent au nettoyage).
-  const secrets = {
-    GITHUB_APP_ID: { available: Boolean(state.appId), value: async () => String(state.appId) },
-    GITHUB_APP_PRIVATE_KEY: { available: existsSync(PEM_PKCS8), value: async () => readFile(PEM_PKCS8, 'utf8') },
-    GITHUB_INSTALLATIONS: { available: Boolean(state.installations), value: async () => state.installations },
+  // Valeur de chaque secret, lue seulement s'il faut le poser ; les décisions sont dans `secretPlan` (lib.mjs).
+  const values = {
+    GITHUB_APP_ID: async () => String(state.appId),
+    GITHUB_APP_PRIVATE_KEY: async () => readFile(PEM_PKCS8, 'utf8'),
+    GITHUB_INSTALLATIONS: async () => state.installations,
     // D2 : la seule adresse qui peut répondre, comparée exactement par le Worker. Secret plutôt que variable pour
-    // ne pas publier ton adresse dans le dépôt (#52). Valeur connue ici et sans effet de bord : reposée à chaque
-    // passage tant que l'adresse est connue, pour suivre un changement d'adresse.
-    ACCESS_ALLOWED_EMAIL: {
-      available: Boolean(state.email),
-      replace: Boolean(state.email) || options.from === 'secrets',
-      value: async () => state.email?.trim().toLowerCase(),
-    },
+    // ne pas publier ton adresse dans le dépôt (#52).
+    ACCESS_ALLOWED_EMAIL: async () => state.email?.trim().toLowerCase(),
     // Généré ici, jamais écrit dans le dépôt ; la même valeur va dans les secrets du pilote (affichée au nettoyage).
-    PILOT_TOKEN: {
-      available: true,
-      replace: replacePilotToken({ from: options.from, pilotFile }),
-      value: async () => {
-        const token = newPilotToken();
-        const pilot = existsSync(PILOT_FILE) ? JSON.parse(await readFile(PILOT_FILE, 'utf8')) : {};
-        await writePrivate(PILOT_FILE, `${JSON.stringify({ ...pilot, pilotToken: token }, null, 2)}\n`);
-        return token;
-      },
+    PILOT_TOKEN: async () => {
+      const token = newPilotToken();
+      const pilot = existsSync(PILOT_FILE) ? JSON.parse(await readFile(PILOT_FILE, 'utf8')) : {};
+      await writePrivate(PILOT_FILE, `${JSON.stringify({ ...pilot, pilotToken: token }, null, 2)}\n`);
+      return token;
     },
   };
-  for (const [name, secret] of Object.entries(secrets)) {
-    const action = secretAction({ present: present.includes(name), replace: secret.replace ?? options.from === 'secrets', available: secret.available || DRY });
+  const plan = secretPlan({
+    from: options.from ?? null,
+    present,
+    known: { appId: Boolean(state.appId), privateKey: existsSync(PEM_PKCS8), installations: Boolean(state.installations), email: Boolean(state.email) },
+    pilotFile,
+    dry: DRY,
+  });
+  for (const [name, action] of Object.entries(plan)) {
     if (action === 'keep') {
       ok(`Secret ${name} déjà posé (reprends avec --from secrets pour le remplacer).`);
       continue;
@@ -733,7 +732,7 @@ async function stepSecrets(state) {
     }
     if (action === 'missing') throw new Stop(`Valeur manquante pour ${name} : reprends l'étape qui la produit.`);
     await act(`npx wrangler secret put ${name} (valeur passée par l'entrée standard)`, async () => {
-      const v = await secret.value();
+      const v = await values[name]();
       if (!v || v === 'undefined') throw new Stop(`Valeur manquante pour ${name} : reprends l'étape qui la produit.`);
       await wrangler(['secret', 'put', name], { input: v, env });
     });
@@ -770,12 +769,11 @@ async function stepVerify(state) {
 async function stepCleanup(state) {
   cfToken = null;
   // Identifiants du pilote : lisibles nulle part ailleurs (le secret du jeton de service n'est rendu qu'à sa création).
-  let keepPilotFile = false;
+  const plan = cleanupPlan({ pilotFile: existsSync(PILOT_FILE), interactive, dry: DRY });
   if (existsSync(PILOT_FILE) && !DRY) {
     say('  Le pilote a besoin de ses identifiants (secrets de l\'environnement du pilote, jamais dans un dépôt) :');
     say('  CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET (jeton de service Access) et VIGIE_PILOT_TOKEN. Voir docs/api-ordres.md.');
-    if (!interactive) {
-      keepPilotFile = true;
+    if (!plan.askPilot) {
       warn(`Pas de terminal : identifiants gardés dans ${PILOT_FILE} (droits 0600).`);
       warn('Relance « npm run mise-en-route -- --from nettoyage » dans un terminal pour les afficher, puis ils seront supprimés.');
     } else {
@@ -804,9 +802,9 @@ async function stepCleanup(state) {
       process.stdout.write('\u001b[2J\u001b[3J\u001b[H');
     }
   }
-  if (keepPilotFile) {
+  if (plan.remove !== 'tout') {
     await act(`suppression des clés .pem et de l'état local (${PILOT_FILE} gardé)`, async () => {
-      for (const file of [STATE_FILE, PEM_PKCS1, PEM_PKCS8]) await rm(file, { force: true });
+      for (const file of plan.remove) await rm(join(SETUP, file), { force: true });
     });
   } else await act(`suppression de ${SETUP} (clés .pem et état local)`, () => rm(SETUP, { recursive: true, force: true }));
   say();
@@ -834,6 +832,13 @@ const RUNNERS = {
 // ---------------------------------------------------------------------------
 
 async function main() {
+  // Avant toute question : le rappel doit rester visible même si l'on s'arrête juste après.
+  const reminder = pilotFileReminder({
+    pilotFile: existsSync(PILOT_FILE),
+    stateFile: existsSync(STATE_FILE),
+    from: options.from ?? null,
+  });
+  if (reminder) warn(reminder);
   const fresh = !existsSync(STATE_FILE);
   const state = await loadState();
   state.done ??= [];

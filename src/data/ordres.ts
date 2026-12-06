@@ -101,9 +101,9 @@ const request = (item: DecisionItem, optionId: string, text?: string): OrdreRequ
  * `now` : envoi immédiat (bouton « Envoyer », « Renvoyer », « Modifier »).
  * `later` : oui/non en un tap ; la réponse s'affiche tout de suite, l'ordre ne part qu'au bout de 5 s
  * si « Annuler » n'a pas été touché. Le minuteur ne dépend pas de la carte, qui quitte la liste aussitôt.
- * `later(…, keepPrevious)` : un oui/non modifié alors que la réponse envoyée avant attend encore le pilote.
- * Si le Worker refuse le nouveau (404, 422), l'ancienne reste active côté Worker : la carte retombe dessus,
- * avec la raison en toast, au lieu de passer à « Refusée ».
+ * `later(…, previous)` : un oui/non modifié alors que la réponse envoyée avant attend encore le pilote.
+ * Un refus est traité comme pour « Modifier » (`settleEdit`) : 409 → réponse prise ou transmise affichée ;
+ * 404, 422 → l'ancienne reste active côté Worker, la carte retombe dessus, avec la raison en toast.
  */
 export function useAnswerSender() {
   const { dispatch, getState } = useStore();
@@ -120,48 +120,60 @@ export function useAnswerSender() {
   );
 
   /**
-   * `previous` : la réponse déjà partie que tu modifies (« Modifier »). Un refus ne la remplace pas :
-   * 409 « Déjà transmise » → elle est affichée comme prise par le pilote ; 409 « Déjà répondue » → elle est
-   * affichée comme transmise (« Répondu ») ; autre refus (404, 422) → erreur de formulaire, l'ancienne réponse
-   * reste active côté Worker.
+   * Réponse envoyée avant que tu modifies (`previous`) : un refus ne la remplace pas. 409 avec la réponse qui
+   * bloque → c'est elle qu'on affiche ; 409 « Déjà transmise » → l'ancienne est affichée comme prise par le pilote ;
+   * 409 « Déjà répondue » → elle est affichée comme transmise (« Répondu »). Le message est préfixé « Pas modifiée : »
+   * quel que soit le chemin (« Modifier » ou oui/non en un tap). Rend `false` pour un autre refus (404, 422) :
+   * l'ancienne réponse reste active côté Worker, à l'appelant de le dire.
    */
+  const settleEdit = useCallback(
+    (item: DecisionItem, result: SendResult, previous: DecisionAnswer): boolean => {
+      if (result.kind === 'conflict') {
+        dispatch({ type: 'ordre', itemId: item.id, answer: result.answer, message: `Pas modifiée : ${result.message}` });
+        return true;
+      }
+      if (result.kind !== 'refused') return false;
+      const status = result.code && Object.hasOwn(SETTLED_BY_PILOT, result.code) ? SETTLED_BY_PILOT[result.code] : undefined;
+      if (!status) return false;
+      dispatch({ type: 'ordre', itemId: item.id, answer: { ...previous, status }, message: `Pas modifiée : ${result.message}` });
+      return true;
+    },
+    [dispatch],
+  );
+
+  /** `previous` : la réponse déjà partie que tu modifies (« Modifier »), voir `settleEdit`. */
   const now = useCallback(
     async (item: DecisionItem, optionId: string, text?: string, okMessage = 'Réponse envoyée.', previous?: DecisionAnswer): Promise<SendResult> => {
       const result: SendResult = apiUrl ? await postOrdre(apiUrl, request(item, optionId, text)) : { kind: 'error', message: NETWORK_ERROR };
-      if (result.kind === 'conflict') {
-        /* Le Worker dit quelle réponse bloque : c'est elle qu'on affiche, telle qu'elle est (prise ou transmise). */
-        dispatch({ type: 'ordre', itemId: item.id, answer: result.answer, message: previous ? `Pas modifiée : ${result.message}` : result.message });
-        return result;
-      }
-      if (result.kind === 'refused' && previous) {
-        const status = result.code && Object.hasOwn(SETTLED_BY_PILOT, result.code) ? SETTLED_BY_PILOT[result.code] : undefined;
-        if (!status) return { kind: 'error', message: result.message };
-        dispatch({ type: 'ordre', itemId: item.id, answer: { ...previous, status }, message: `Pas modifiée : ${result.message}` });
+      if (previous && (result.kind === 'conflict' || result.kind === 'refused')) {
+        if (!settleEdit(item, result, previous)) return { kind: 'error', message: result.message };
         return result;
       }
       if (result.kind !== 'error') settle(item, result, okMessage);
       return result;
     },
-    [apiUrl, dispatch, settle],
+    [apiUrl, settle, settleEdit],
   );
 
   const later = useCallback(
-    (item: DecisionItem, optionId: string, message: string, keepPrevious = false) => {
+    (item: DecisionItem, optionId: string, message: string, previous?: DecisionAnswer) => {
       const at = new Date().toISOString();
       dispatch({ type: 'answer', itemId: item.id, optionId, at, message, undoable: true });
       window.setTimeout(() => {
         // Annulée (ou remplacée) pendant les 5 s : rien ne part.
         if (getState().answers[item.id]?.at !== at) return;
         if (!apiUrl) return settle(item, { kind: 'error', message: NETWORK_ERROR });
-        void postOrdre(apiUrl, request(item, optionId)).then((result) =>
-          // La réponse locale retirée, la carte retombe sur celle envoyée avant.
-          result.kind === 'refused' && keepPrevious
-            ? dispatch({ type: 'answerFailed', itemId: item.id, message: keptMessage(result.message) })
-            : settle(item, result),
-        );
+        void postOrdre(apiUrl, request(item, optionId)).then((result) => {
+          if (previous && (result.kind === 'conflict' || result.kind === 'refused')) {
+            // 404, 422 : la réponse locale retirée, la carte retombe sur celle envoyée avant.
+            if (!settleEdit(item, result, previous)) dispatch({ type: 'answerFailed', itemId: item.id, message: keptMessage(result.message) });
+            return;
+          }
+          settle(item, result);
+        });
       }, UNDO_DELAY);
     },
-    [apiUrl, dispatch, getState, settle],
+    [apiUrl, dispatch, getState, settle, settleEdit],
   );
 
   return { now, later };
