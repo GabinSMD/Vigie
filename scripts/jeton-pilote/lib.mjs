@@ -5,7 +5,7 @@
 // sur penny). Les scripts distants ci-dessous sont fixes ; le jeton leur arrive par l'entrée standard
 // du ssh (lu avec `read`, une commande interne du shell) ou par le fichier posé sur penny, et `curl`
 // lit l'en-tête d'autorisation sur son entrée standard (`-H @-`), envoyé par `printf` (interne lui aussi).
-// Il en va de même du mot de passe sudo du mode --sudo (voir sudoScript).
+// Il en va de même du mot de passe sudo du mode --sudo (voir SUDO_WRAPPER).
 
 export const CF_API = 'https://api.cloudflare.com/client/v4';
 export const TOKENS_PAGE = 'https://dash.cloudflare.com/profile/api-tokens';
@@ -72,28 +72,39 @@ export function assertNoSecret(args, secrets) {
 
 /**
  * Mode --sudo : le dossier du pilote appartient à root (le pilote tourne en root ; claude-work est en 0700).
- * Enveloppe `script` pour qu'il tourne en root avec `sudo`, sans terminal distant :
+ * Script fixe qui lance en root, avec `sudo`, un autre script reçu en PREMIER paramètre (voir sudoParams),
+ * sans terminal distant. Le script intérieur est un paramètre et non une chaîne citée deux fois : un seul
+ * niveau de citation, que le shell de connexion de penny soit sh, bash ou fish.
  * - la PREMIÈRE ligne de l'entrée standard est le mot de passe sudo ; elle est lue par le shell (`read`),
  *   puis passée à `sudo -S -v` par un tube (`printf`, interne) : jamais en argument, jamais affichée ;
- * - `sudo -v` valide une fois les droits ; un mot de passe faux arrête tout (code 5) AVANT que la suite
- *   de l'entrée standard (le jeton) soit lue : le jeton n'est jamais essayé comme mot de passe ;
+ * - `sudo -v` valide les droits ; un refus arrête tout (code 5, avec le message de sudo, qui ne contient pas
+ *   le mot de passe) AVANT que la suite de l'entrée standard (le jeton) soit lue : le jeton n'est jamais
+ *   essayé comme mot de passe ;
  * - `sudo -n` lance ensuite le script sans redemander (droits gardés pour ce shell), avec le reste de
- *   l'entrée standard et les mêmes paramètres positionnels. Les fichiers créés appartiennent à root.
+ *   l'entrée standard et les paramètres suivants. Les fichiers créés appartiennent à root.
  */
-export function sudoScript(script) {
-  return [
-    'set -eu',
-    'IFS= read -r pw || pw=',
-    'if ! printf \'%s\\n\' "$pw" | sudo -S -p \'\' -v 2>/dev/null; then pw=; echo "sudo : mot de passe refusé ou droits absents" >&2; exit 5; fi',
-    'pw=',
-    // Pas d'« exec » : sans terminal, sudo garde la validation pour le processus parent ; ce shell doit
-    // rester le parent du second sudo comme du premier. Si sudo ne la garde pas (timestamp_timeout=0),
-    // `sudo -n` échoue sans rien lire ni écrire.
-    `sudo -n sh -c ${shellQuote(script)} sh "$@"`,
-  ].join('\n');
-}
+export const SUDO_WRAPPER = [
+  'set -eu',
+  's=$1; shift',
+  'IFS= read -r pw || pw=',
+  // Message d'erreur de sudo dans un fichier, pas dans « $(…) » : sudo doit tourner sous CE shell (voir plus bas).
+  'e=$(mktemp)',
+  'trap \'rm -f -- "$e"\' EXIT',
+  'trap \'exit 1\' HUP INT TERM',
+  'if ! printf \'%s\\n\' "$pw" | sudo -S -p \'\' -v 2>"$e" >/dev/null; then',
+  '  pw=; echo "sudo refusé : $(tail -n 1 "$e")" >&2; exit 5',
+  'fi',
+  'pw=',
+  // Pas d'« exec » ni de « $(…) » autour de sudo : sans terminal, sudo garde la validation pour le processus
+  // parent ; ce shell doit être le parent du second sudo comme du premier. Si sudo ne la garde pas (timestamp_timeout=0),
+  // `sudo -n` échoue sans rien lire ni écrire.
+  'sudo -n sh -c "$s" sh "$@"',
+].join('\n');
 
-/** Vérifie le mot de passe sudo (à envelopper avec sudoScript). Sortie : « root ». */
+/** Paramètres de SUDO_WRAPPER : le script à lancer en root, puis ses propres paramètres. */
+export const sudoParams = (script, params = []) => [script, ...params];
+
+/** Vérifie le mot de passe sudo (à lancer avec SUDO_WRAPPER). Sortie : « root ». */
 export const SCRIPT_WHOAMI = 'id -un';
 
 /** Adresses publiques de penny (IPv4 et, s'il y en a une, IPv6). Sortie : lignes « v4 x » / « v6 y ». */
@@ -122,6 +133,10 @@ export const SCRIPT_WRITE = [
   'set -eu',
   'umask 077',
   'd=$1',
+  // Interrompu (signal) avant le `mv` : le fichier temporaire est effacé, pas laissé dans le dossier.
+  'tmp=',
+  'trap \'[ -z "$tmp" ] || rm -f -- "$tmp"\' EXIT',
+  'trap \'exit 1\' HUP INT TERM',
   'mkdir -p "$d"',
   'IFS= read -r t',
   'IFS= read -r a',
@@ -134,7 +149,9 @@ export const SCRIPT_WRITE = [
   'printf \'%s\\n\' "$a" > "$tmp"',
   'chmod 600 "$tmp"',
   `mv -f "$tmp" "$d/${ACCOUNT_FILE}"`,
-  `ls -l "$d/${TOKEN_FILE}" | cut -c1-10`,
+  'tmp=',
+  // Droits, propriétaire et groupe du jeton posé (ex. « -rw------- root root »).
+  `ls -l "$d/${TOKEN_FILE}" | awk '{ print $1, $3, $4 }'`,
 ].join('\n');
 
 /**
@@ -197,6 +214,8 @@ export const SCRIPT_VW_WRITE = [
   'umask 077',
   't=$(mktemp); o=$(mktemp)',
   'trap \'rm -f "$t" "$o"\' EXIT',
+  // Interrompu (signal) : sortir, pour que le piège EXIT efface aussi la copie du jeton.
+  'trap \'exit 1\' HUP INT TERM',
   `if [ "$1" = - ]; then IFS= read -r v; printf '%s' "$v" > "$t"; v=; else tr -d '\\n' < "$1/${TOKEN_FILE}" > "$t"; fi`,
   '[ -s "$t" ] || { echo "jeton vide" >&2; exit 3; }',
   'if vw.sh ecrire "$2" "$3" "$t" "$4" "$5" > "$o" 2>&1; then tail -n 1 "$o"; else tail -n 5 "$o" >&2; exit 4; fi',
@@ -265,6 +284,18 @@ export function ipv6Prefix64(addr) {
 
 /** Entrées à mettre dans le filtrage IP du jeton : l'IPv4 publique, et le /64 IPv6 s'il y en a un. */
 export const ipFilterEntries = (ip) => [ip.v4, ipv6Prefix64(ip.v6)].filter(Boolean);
+
+/**
+ * Lit la dernière ligne de SCRIPT_WRITE (« -rw------- root root ») et la contrôle : toujours 0600 ; en mode
+ * --sudo, propriétaire et groupe root (ceux du pilote). Renvoie { mode, owner, group, error } (error : null si bon).
+ */
+export function checkWritten(output, { sudo = false } = {}) {
+  const [mode = '', owner = '', group = ''] = output.trim().split('\n').pop().trim().split(/\s+/);
+  let error = null;
+  if (mode !== '-rw-------') error = `droits inattendus : ${mode || 'aucun'} (attendu -rw-------)`;
+  else if (sudo && (owner !== 'root' || group !== 'root')) error = `propriétaire inattendu : ${owner}:${group} (attendu root:root)`;
+  return { mode, owner, group, error };
+}
 
 /** Lit la sortie de SCRIPT_EXISTING : noms des fichiers déjà présents. */
 export const parseExisting = (output) =>

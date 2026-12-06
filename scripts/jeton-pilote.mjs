@@ -27,11 +27,13 @@ import {
   SCRIPT_KV_TEST,
   SCRIPT_PUBLIC_IP,
   SCRIPT_WHOAMI,
+  SUDO_WRAPPER,
   SCRIPT_WRITE,
   TEST_KEY,
   TOKEN_FILE,
   TOKENS_PAGE,
   assertNoSecret,
+  checkWritten,
   bwItem,
   checkTokenShape,
   clipboardCommand,
@@ -47,7 +49,7 @@ import {
   revokeHelp,
   runVerifications,
   sshArgs,
-  sudoScript,
+  sudoParams,
   verificationPlan,
   vwWriteParams,
 } from './jeton-pilote/lib.mjs';
@@ -121,8 +123,11 @@ async function ask(question, fallback = '') {
 
 const yes = async (question, fallback = 'o') => /^(o|oui|y|yes)$/i.test(await ask(`${question} (o/n)`, fallback));
 
-/** Lit une valeur sans l'afficher (rien n'est écrit à l'écran, pas même des étoiles). */
-async function askHidden(question) {
+/**
+ * Lit une valeur sans l'afficher (rien n'est écrit à l'écran, pas même des étoiles).
+ * `trim` : retire les espaces autour (jeton) ; jamais pour un mot de passe, où une espace peut compter.
+ */
+async function askHidden(question, { trim = true } = {}) {
   if (!process.stdin.isTTY) throw new Stop('Saisie masquée impossible sans terminal interactif.');
   rl?.close();
   rl = null;
@@ -137,7 +142,7 @@ async function askHidden(question) {
       for (const ch of chunk) {
         if (ch === '\r' || ch === '\n') {
           finish();
-          resolve(value.trim());
+          resolve(trim ? value.trim() : value);
           return;
         }
         if (ch === '\u0003') {
@@ -168,15 +173,15 @@ let sudoPassword = null; // mode --sudo : même traitement que le jeton
 
 /**
  * Lance `script` sur penny. `input` passe par l'entrée standard du ssh (jamais en argument).
- * `root` : le script touche au dossier du pilote ; avec --sudo, il tourne en root (sudoScript), le mot de
- * passe sudo en tête de l'entrée standard.
+ * `root` : le script touche au dossier du pilote ; avec --sudo, il tourne en root (SUDO_WRAPPER, qui le
+ * reçoit en premier paramètre), le mot de passe sudo en tête de l'entrée standard.
  * Le texte de la commande est vérifié : il ne doit contenir aucune valeur secrète.
  * La sortie est capturée et n'est jamais affichée telle quelle.
  */
 function ssh(script, params = [], { input, allowFail = false, root = false } = {}) {
   const asRoot = root && options.sudo;
   if (asRoot && sudoPassword === null) throw new Stop('Mot de passe sudo pas encore saisi.');
-  const args = sshArgs(HOTE, asRoot ? sudoScript(script) : script, params);
+  const args = asRoot ? sshArgs(HOTE, SUDO_WRAPPER, sudoParams(script, params)) : sshArgs(HOTE, script, params);
   assertNoSecret(args, [token, sudoPassword]);
   if (asRoot) input = `${sudoPassword}\n${input ?? ''}`;
   return new Promise((resolve, reject) => {
@@ -189,8 +194,9 @@ function ssh(script, params = [], { input, allowFail = false, root = false } = {
     child.on('close', (code) => {
       if (code !== 0 && !allowFail) {
         let hint = code === 255 ? ` Vérifie que « ssh ${HOTE} » marche depuis ce terminal.` : '';
-        if (/permission denied/i.test(err) && !options.sudo) hint += `\n  Le dossier du pilote appartient sans doute à root : relance avec --sudo (npm run jeton-pilote -- --sudo).`;
-        if (asRoot && code === 5) hint += '\n  Mot de passe sudo refusé : rien n\'a été lu ni écrit sur le serveur.';
+        // Code 255 : c'est ssh lui-même qui échoue (« Permission denied (publickey) »), pas le dossier.
+        if (code !== 255 && /permission denied/i.test(err) && !options.sudo) hint += `\n  Le dossier du pilote appartient sans doute à root : relance avec --sudo (npm run jeton-pilote -- --sudo).`;
+        if (asRoot && code === 5) hint += '\n  sudo a refusé : le jeton n\'a été ni lu ni écrit sur le serveur.';
         reject(new Stop(`ssh ${HOTE} a échoué (code ${code}).${hint}${err.trim() ? `\n  ${err.trim().split('\n').slice(-3).join('\n  ')}` : ''}`));
       } else resolve({ code, out, err });
     });
@@ -205,7 +211,8 @@ function sshAction(description, script, params, opts) {
     say(`  ${dim('[simulation]')} ${description}`);
     const viaSudo = opts?.root && options.sudo;
     const stdin = [viaSudo ? 'mot de passe sudo' : null, opts?.input !== undefined ? opts.stdinLabel : null].filter(Boolean).join(', puis ');
-    say(`  ${dim(`  ssh ${sshArgs(HOTE, viaSudo ? '<script, en root avec sudo>' : '<script>', params).join(' ')}${stdin ? `   (entrée standard : ${stdin})` : ''}`)}`);
+    const shown = viaSudo ? sshArgs(HOTE, '<enveloppe sudo>', ['<script, lancé en root>', ...params]) : sshArgs(HOTE, '<script>', params);
+    say(`  ${dim(`  ssh ${shown.join(' ')}${stdin ? `   (entrée standard : ${stdin})` : ''}`)}`);
     return Promise.resolve(null);
   }
   say(`  → ${description}`);
@@ -339,15 +346,18 @@ async function chooseAccount(accounts) {
 async function askSudo() {
   if (!options.sudo || sudoPassword !== null) return;
   if (DRY) {
-    say(`  ${dim('[simulation]')} saisie masquée du mot de passe sudo de ${HOTE}, puis vérification (sudo -v, puis id -un → root).`);
+    say(`  ${dim('[simulation]')} saisie masquée du mot de passe sudo de ${HOTE}, puis vérification (sudo -v, puis id -un → root) ;`);
+    say(`  ${dim('[simulation]')} le mot de passe est ensuite renvoyé, par l'entrée standard, à chaque commande lancée en root.`);
     return;
   }
-  sudoPassword = await askHidden(`Mot de passe sudo sur ${HOTE} (rien ne s'affiche), puis Entrée :`);
+  sudoPassword = await askHidden(`Mot de passe sudo sur ${HOTE} (rien ne s'affiche), puis Entrée :`, { trim: false });
   say('  → vérification de sudo (id -un en root)');
   const r = await ssh(SCRIPT_WHOAMI, [], { root: true, allowFail: true });
   if (r.code !== 0 || r.out.trim() !== 'root') {
     sudoPassword = null;
-    throw new Stop(r.code === 5 ? `Mot de passe sudo refusé sur ${HOTE} : rien n'a été modifié.` : `sudo ne donne pas root sur ${HOTE} (code ${r.code}) : rien n'a été modifié.`);
+    // Message de sudo (« Sorry, try again. », « a terminal is required »…) : il ne contient jamais le mot de passe.
+    const why = r.err.trim().split('\n').filter((l) => l.startsWith('sudo')).pop() ?? '';
+    throw new Stop(`${r.code === 5 ? 'sudo a refusé' : `sudo ne donne pas root (code ${r.code})`} sur ${HOTE}${why ? ` (${why})` : ''} : rien n'a été modifié.`);
   }
   ok(`sudo vérifié sur ${HOTE}.`);
 }
@@ -368,9 +378,9 @@ async function stepWrite(accountId) {
     { input: DRY ? '' : `${token}\n${accountId}\n`, stdinLabel: 'jeton puis identifiant du compte', root: true },
   );
   if (res) {
-    const mode = res.out.trim().split('\n').pop();
-    if (mode !== '-rw-------') throw new Stop(`Droits inattendus sur ${TOKEN_FILE} : ${mode} (attendu -rw-------).`);
-    ok(`Fichiers posés (${TOKEN_FILE} en ${mode}).`);
+    const w = checkWritten(res.out, { sudo: options.sudo });
+    if (w.error) throw new Stop(`${TOKEN_FILE} posé, mais ${w.error}.`);
+    ok(`Fichiers posés (${TOKEN_FILE} en ${w.mode}, ${w.owner}:${w.group}).`);
   }
 }
 

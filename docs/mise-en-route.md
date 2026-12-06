@@ -109,7 +109,13 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
     npm run jeton-pilote -- --sudo     # ou --sudo --dry-run pour voir ce qu'il ferait
     ```
 
-    Le script te demande alors le mot de passe sudo de penny, sans l'afficher, et le vérifie une fois. Le mot de passe passe, comme le jeton, par l'entrée standard de `ssh`, jamais en argument. Le script lit, écrit et teste ensuite le jeton en root : les fichiers posés sont en `root:root 0600`. Un mot de passe refusé arrête tout avant que le jeton soit lu. `vw.sh` tourne toujours avec ton utilisateur, et reçoit le jeton par l'entrée standard.
+    Le script te demande alors le mot de passe sudo de penny, sans l'afficher, et le vérifie avant toute écriture.
+    - **Transmission** : le mot de passe passe, comme le jeton, par l'entrée standard de `ssh`, jamais en argument. Il est renvoyé ainsi à chaque commande lancée en root : lecture, écriture, test.
+    - **Fichiers** : les fichiers posés sont en `root:root 0600`, et le script le vérifie.
+    - **Refus** : si sudo refuse, tout s'arrête avant que le jeton soit lu, avec le message de sudo.
+    - **Coffre** : `vw.sh` tourne toujours avec ton utilisateur et reçoit le jeton par l'entrée standard.
+
+    Ça marche aussi si ton shell de connexion sur penny est fish.
 
     Dans le filtrage IP, mets l'IPv4 publique de chez toi **et**, si ton réseau a de l'IPv6, son préfixe `/64` (le script les affiche) : sinon les appels qui partent en IPv6, ceux du pilote compris, sont refusés (erreur 9109). Jamais l'adresse Tailscale (`100.x.x.x`) : Cloudflare ne la voit pas.
 
@@ -132,7 +138,7 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
     vw.sh ecrire "Cloudflare — jeton KV du pilote Vigie" pilote-vigie "$t" https://dash.cloudflare.com/profile/api-tokens'
     ```
 
-    Une erreur `Failed to link @bitwarden/cli: EEXIST` vient du cache de `bunx` et passe en relançant. Pour le ranger à la main depuis ton Mac, copie-le sans l'afficher : `ssh penny cat /mnt/ssd/claude-work/pilote-cloud/cloudflare-kv.token | tr -d '\n' | pbcopy`.
+    Une erreur `Failed to link @bitwarden/cli: EEXIST` vient du cache de `bunx` et passe en relançant. Pour le ranger à la main depuis ton Mac, copie-le sans l'afficher : `ssh penny cat /mnt/ssd/claude-work/pilote-cloud/cloudflare-kv.token | tr -d '\n' | pbcopy`. Si le dossier est à root, cette commande ne marche pas (le fichier n'est lisible que par root) : copie le jeton au moment où tu le crées dans Cloudflare.
 
     **Révoquer**, plus tard et seulement si besoin (fuite, penny remplacé, arrêt de Vigie) : Cloudflare → *Jetons API* → le jeton → *Supprimer*, puis `rm` du fichier sur penny (`sudo rm` si le dossier est à root).
   - **Vérifier** : après le passage suivant (de 8 h 13 à 21 h 13, heure de Paris), `https://vigie.<ton-domaine>/api/sessions` renvoie un `snapshotAt` récent.
