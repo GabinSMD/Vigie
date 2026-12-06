@@ -432,11 +432,12 @@ export function cleanupPlan({ pilotFile, interactive, dry = false }) {
  * nulle part ailleurs. Un nettoyage sans terminal laisse exactement `pilote.json` sans `etat.json` (`cleanupPlan`).
  * Si `etat.json` est encore là, la mise en route a été interrompue après l'étape `ordres` : conseiller
  * `--from nettoyage` ferait sauter `deploiement` et `secrets` (PILOT_TOKEN jamais posé), donc pas de rappel.
- * Rien à rappeler non plus quand on reprend justement au nettoyage.
+ * Rien à rappeler non plus lors d'une reprise avec `--from` : on sait déjà où l'on reprend (au nettoyage, ou à une
+ * étape qui régénère justement les identifiants).
  * `stateFile` absent : prudence, pas de rappel.
  */
 export function pilotFileReminder({ pilotFile, stateFile = true, from = null }) {
-  if (!pilotFile || stateFile || from === 'nettoyage') return null;
+  if (!pilotFile || stateFile || from) return null;
   return 'Identifiants du pilote encore sur le disque (.vigie-setup/pilote.json) : relance « npm run mise-en-route -- --from nettoyage » dans un terminal pour les afficher.';
 }
 

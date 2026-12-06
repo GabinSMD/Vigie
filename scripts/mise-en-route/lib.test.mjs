@@ -388,9 +388,11 @@ describe('secrets et identifiants du pilote (reprise après le nettoyage)', () =
     expect(plan.remove).not.toContain(SETUP_FILES.pilot);
     /* Après ce nettoyage : pilote.json reste, etat.json est parti. */
     expect(pilotFileReminder({ pilotFile: true, stateFile: false, from: null })).toMatch(/--from nettoyage/);
-    expect(pilotFileReminder({ pilotFile: true, stateFile: false, from: 'ordres' })).toMatch(/encore sur le disque/);
-    /* On reprend justement au nettoyage, ou rien n'est resté : pas de rappel. */
+    /* Toute reprise avec --from (nettoyage compris) : on sait déjà où l'on reprend, pas de rappel. */
+    expect(pilotFileReminder({ pilotFile: true, stateFile: false, from: 'ordres' })).toBeNull();
+    expect(pilotFileReminder({ pilotFile: true, stateFile: false, from: 'secrets' })).toBeNull();
     expect(pilotFileReminder({ pilotFile: true, stateFile: false, from: 'nettoyage' })).toBeNull();
+    /* Rien n'est resté : pas de rappel. */
     expect(pilotFileReminder({ pilotFile: false, stateFile: false, from: null })).toBeNull();
   });
 
