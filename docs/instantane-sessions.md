@@ -37,6 +37,9 @@ Ce que le **pilote** écrit dans KV et que le Worker relit (`GET /api/sessions`)
       ],
       "deliverables": [{ "id": "d1", "title": "Maquette « Amirauté » livrée" }]
     }
+  ],
+  "pullRequests": [
+    { "repo": "GabinSMD/souhaits", "number": 22, "handledBy": "pilote", "reason": "Mise à jour Dependabot mineure : le pilote la fusionne." }
   ]
 }
 ```
@@ -63,6 +66,28 @@ Ce que le **pilote** écrit dans KV et que le Worker relit (`GET /api/sessions`)
 | `sessions[].costUsd` | nombre | non | Coût en dollars, **non affiché** en V1. |
 | `sessions[].questions[]` | `{id, title, detail, prRef, …}` | non | Questions posées par la session. Les quatre premiers champs sont obligatoires ; les autres sont facultatifs et viennent d'un bloc `decision` (voir [Questions et décisions](#questions-et-décisions)). |
 | `sessions[].deliverables[]` | `{id, title}` | non | Livrables à valider. |
+| `pullRequests[]` | `{repo, number, handledBy, reason}` | non | PR ouvertes dont Gabin n'a pas à s'occuper ; elles sortent de « À valider » (voir [PR prises en charge](#pr-prises-en-charge)). |
+
+## PR prises en charge
+
+Champ de premier niveau `pullRequests`, **facultatif**, écrit par le pilote (issue Vigie #93 ; remplissage : homelab-config#138). Il dit, pour une PR ouverte, que Gabin n'a rien à faire : le pilote s'en occupe, ou Gabin a déjà décidé d'attendre. `version` reste `1`.
+
+| Champ | Type | Obligatoire | Sens |
+| --- | --- | --- | --- |
+| `repo` | texte `owner/nom` | oui | Dépôt GitHub, ex. `GabinSMD/souhaits`, tel que dans `config/projets.json` (`owner` et `repo`). Casse indifférente. |
+| `number` | entier ≥ 1 | oui | Numéro de la PR, sans `#`. |
+| `handledBy` | `pilote` \| `attente` | oui | `pilote` : il la fusionne ou la fait relire lui-même. `attente` : Gabin a décidé d'attendre. |
+| `reason` | texte, 1 à 120 caractères | oui | Phrase courte déjà rédigée pour Gabin, affichée telle quelle sous le titre de la PR. |
+
+Ce que fait l'app :
+
+- une PR listée ne va plus dans « À valider » et n'est plus comptée dans le badge « À faire » ; elle apparaît sous la liste, dans une section repliée par défaut : « Le pilote s'en occupe (n) » ou « En attente par ta décision (n) », avec sa raison ;
+- une entrée dont la PR n'est plus ouverte (ou dont le dépôt n'est pas dans `config/projets.json`) n'a aucun effet ;
+- **sans le champ**, l'écran se comporte comme avant : toute PR hors brouillon à CI verte est dans « À valider ».
+
+Ce que vérifie le Worker (`sanitizeSnapshotPullRequests`, `src/data/snapshot.ts`) : une entrée invalide est **ignorée**, sans rejeter l'instantané ; le journal compte les entrées ignorées, sans recopier leur contenu. Est invalide : une entrée qui n'est pas un objet, un `repo` hors de la forme `owner/nom`, un `number` qui n'est pas un entier positif, un `handledBy` inconnu, une `reason` vide, de plus de 120 caractères ou qui ressemble à un secret (`looksLikeSecret`), ou le doublon d'une entrée déjà vue (même dépôt et numéro : la première l'emporte). Un `pullRequests` qui n'est pas une liste est retiré. Comme les autres textes de l'instantané, `reason` passe ensuite par le filtre des données personnelles (section suivante) et est affichée comme texte, jamais comme HTML.
+
+Le pilote applique les mêmes règles que pour les autres champs (liste blanche des clés, secrets, données personnelles, omission plutôt que `null`) : sans PR prise en charge, il omet le champ ou écrit une liste vide.
 
 ## Questions et décisions
 
@@ -135,7 +160,7 @@ Côté pilote, l'écriture est faite par `pilote-cloud/instantane.sh` et l'étap
 
 Pas d'adresse e-mail ni de numéro de téléphone dans l'instantané (décision de Gabin du 27/11/2026, revue de sécurité de homelab-config#119, point 5). Le pilote les remplace par « [retiré] » avant d'écrire ; le Worker applique le même filtre **en seconde ligne**, avec `redactPersonalData` (`src/data/personalData.ts`) :
 
-- `GET /api/sessions` : toutes les chaînes de l'instantané (`title`, `line`, `summary`, `events[].title`, `questions[]`…), jamais les clés ;
+- `GET /api/sessions` : toutes les chaînes de l'instantané (`title`, `line`, `summary`, `events[].title`, `questions[]`, `pullRequests[].reason`…), jamais les clés ;
 - `GET /api/decisions` : toutes les chaînes des décisions, qu'elles viennent de l'instantané ou des blocs `decision` des issues et des PR (qui, eux, ne passent jamais par le pilote).
 
 Ce qui est retiré. La recherche se fait sur un texte préparé caractère par caractère : normalisation Unicode NFKC, tirets Unicode (`‐`, `–`, `−`…) ramenés à `-`, toute espace ramenée à une espace simple, caractères invisibles (espace de largeur nulle, trait d'union conditionnel) retirés. Seules les plages trouvées sont remplacées : le reste du texte garde sa forme d'origine.

@@ -8,7 +8,7 @@ import { ActionButton } from '../components/ActionButton';
 import { answeredWithin, isDecision, needsYou, sortDecisionItems, type DecisionItem } from '../data/decisionState';
 import { useData } from '../data/source';
 import { pendingItems, useStore, viewOf, type Launched } from '../data/store';
-import type { ActionItem } from '../data/types';
+import type { ActionItem, HandledPr } from '../data/types';
 import { clockFr, plural } from '../lib/format';
 import { ConsigneSheet } from '../sheets/ConsigneSheet';
 import { KeySheet } from '../sheets/KeySheet';
@@ -21,7 +21,7 @@ const DEMOS: HomeDemo[] = ['chargement', 'vide', 'horsligne', 'erreur'];
 export function Accueil() {
   const [params] = useSearchParams();
   const raw = params.get('etat');
-  const { live, findProject, findSession, findPullRequest, actionItems, snapshotAt, loading, error } = useData();
+  const { live, findProject, findSession, findPullRequest, actionItems, handledPrs, snapshotAt, loading, error } = useData();
   const demo = !live && DEMOS.includes(raw as HomeDemo) ? (raw as HomeDemo) : null;
   const projectName = (id: string) => findProject(id)?.name ?? id;
   const { state } = useStore();
@@ -48,7 +48,12 @@ export function Accueil() {
   const sent = sortDecisionItems(allDecisions.filter((i) => phaseOf(i).phase === 'envoyee'));
   const answered = sortDecisionItems(allDecisions.filter((i) => answeredWithin(phaseOf(i), 24)));
 
-  if (items.length === 0 && sent.length === 0 && !error)
+  /* PR dont Gabin n'a pas à s'occuper (instantané `pullRequests`) : hors de la liste et du compteur. */
+  const handled = handledPrs.filter((h) => !failing || h.projectId !== 'treizero');
+  const byPilot = handled.filter((h) => h.handledBy === 'pilote');
+  const onHold = handled.filter((h) => h.handledBy === 'attente');
+
+  if (items.length === 0 && sent.length === 0 && handled.length === 0 && !error)
     return <Empty launched={state.launched} snapshotAt={live ? snapshotAt : undefined} />;
 
   const subtitle = live
@@ -134,6 +139,26 @@ export function Accueil() {
     }
   };
 
+  const renderHandled = (h: HandledPr) => (
+    <ActionRow
+      key={h.id}
+      dim
+      meta={
+        <>
+          {projectName(h.projectId)} · PR <span className="code">{h.prNumber}</span>
+        </>
+      }
+      status="neutre"
+      statusLabel={h.handledBy === 'pilote' ? 'Pilote' : 'En attente'}
+      title={h.title}
+      detail={h.reason}
+    >
+      <Link className="btn" to={`/projets/${h.projectId}/pr/${h.prNumber.slice(1)}`}>
+        Ouvrir la relecture
+      </Link>
+    </ActionRow>
+  );
+
   return (
     <>
       <header className="head">
@@ -218,6 +243,22 @@ export function Accueil() {
               À valider ({toValidate.length})
             </h2>
             {toValidate.map(renderItem)}
+          </section>
+        )}
+        {handled.length > 0 && (
+          <section aria-label="PR dont tu n'as pas à t'occuper" style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 8 }}>
+            {byPilot.length > 0 && (
+              <details className="answered">
+                <summary>Le pilote s'en occupe ({byPilot.length})</summary>
+                {byPilot.map(renderHandled)}
+              </details>
+            )}
+            {onHold.length > 0 && (
+              <details className="answered">
+                <summary>En attente par ta décision ({onHold.length})</summary>
+                {onHold.map(renderHandled)}
+              </details>
+            )}
           </section>
         )}
         {failing && (

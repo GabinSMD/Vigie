@@ -1,4 +1,5 @@
 import type { DecisionFreeText, DecisionKind, DecisionLink, DecisionOption, DecisionTopic } from './api';
+import { looksLikeSecret } from './secrets';
 import type { EventKind, Status } from './types';
 
 /**
@@ -76,9 +77,67 @@ export interface SnapshotSession {
   deliverables?: SnapshotDeliverable[];
 }
 
+/** Qui s'occupe d'une PR à la place de Gabin : le pilote, ou personne parce que Gabin a décidé d'attendre. */
+export type PullRequestHandler = 'pilote' | 'attente';
+export const PULL_REQUEST_HANDLERS: readonly PullRequestHandler[] = ['pilote', 'attente'];
+/** Longueur maximale de `reason`, en caractères. */
+export const HANDLED_REASON_MAX = 120;
+
+/**
+ * PR ouverte dont Gabin n'a pas à s'occuper (issue #93) : elle sort de « À valider ».
+ * Écrite par le pilote ; facultative.
+ */
+export interface SnapshotPullRequest {
+  /** Dépôt GitHub `owner/nom`, ex. « GabinSMD/souhaits » (casse indifférente). */
+  repo: string;
+  number: number;
+  handledBy: PullRequestHandler;
+  /** Texte court déjà rédigé pour Gabin, 120 caractères au plus. */
+  reason: string;
+}
+
 export interface SessionSnapshot {
   version: typeof SNAPSHOT_VERSION;
   /** ISO 8601 UTC : moment où le pilote a écrit l'instantané. */
   generatedAt: string;
   sessions: SnapshotSession[];
+  /** Facultatif : PR prises en charge par le pilote ou mises en attente par Gabin. */
+  pullRequests?: SnapshotPullRequest[];
+}
+
+const REPO = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
+
+/** Entrée de `pullRequests[]` bien formée, ou null. Une raison qui ressemble à un secret est refusée. */
+function validPullRequest(value: unknown): SnapshotPullRequest | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const { repo, number, handledBy, reason } = value as Record<string, unknown>;
+  if (typeof repo !== 'string' || !REPO.test(repo)) return null;
+  if (typeof number !== 'number' || !Number.isSafeInteger(number) || number < 1) return null;
+  if (typeof handledBy !== 'string' || !(PULL_REQUEST_HANDLERS as readonly string[]).includes(handledBy)) return null;
+  if (typeof reason !== 'string' || reason.trim() === '' || [...reason].length > HANDLED_REASON_MAX) return null;
+  if (looksLikeSecret(reason)) return null;
+  return { repo, number, handledBy: handledBy as PullRequestHandler, reason };
+}
+
+/**
+ * Garde seulement les entrées valides de `pullRequests` (types, longueurs, valeurs de `handledBy`,
+ * filtre des secrets) ; une entrée en double (même dépôt et numéro) est ignorée.
+ * Un champ absent reste absent ; un champ qui n'est pas une liste est retiré. Le reste de l'instantané n'est pas touché.
+ */
+export function sanitizeSnapshotPullRequests(snapshot: SessionSnapshot): { snapshot: SessionSnapshot; dropped: number } {
+  const raw = (snapshot as { pullRequests?: unknown }).pullRequests;
+  if (raw === undefined) return { snapshot, dropped: 0 };
+  const rest: SessionSnapshot = { ...snapshot };
+  delete rest.pullRequests;
+  if (!Array.isArray(raw)) return { snapshot: rest, dropped: 1 };
+  const kept: SnapshotPullRequest[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    const ok = validPullRequest(entry);
+    const key = ok && `${ok.repo.toLowerCase()}#${ok.number}`;
+    if (!ok || !key || seen.has(key)) continue;
+    seen.add(key);
+    kept.push(ok);
+  }
+  return { snapshot: { ...rest, pullRequests: kept }, dropped: raw.length - kept.length };
 }

@@ -124,3 +124,111 @@ describe('données réelles dans l\'app', () => {
     expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
   });
 });
+
+describe('PR prises en charge (instantané `pullRequests`, issue #93)', () => {
+  const pr = (number: number, title: string) => ({
+    number,
+    title,
+    draft: false,
+    url: `https://github.com/GabinSMD/Vigie/pull/${number}`,
+    baseRef: 'main',
+    ci: 'success' as const,
+    checks: [{ name: 'Tests', state: 'success' as const }],
+  });
+  const withPrs: ProjetsResponse = {
+    generatedAt: NOW.toISOString(),
+    projects: [
+      {
+        id: 'vigie',
+        owner: 'GabinSMD',
+        repo: 'Vigie',
+        name: 'Vigie',
+        url: 'https://github.com/GabinSMD/Vigie',
+        defaultBranch: 'main',
+        pullRequests: [pr(92, 'Vraie attente'), pr(22, 'Bump mineur'), pr(11, 'Bump majeur')],
+        issues: [],
+      },
+    ],
+  };
+  const snap = (pullRequests?: unknown): SessionsResponse => ({
+    snapshotAt: '2026-11-24T14:02:00Z',
+    snapshot: {
+      version: 1,
+      generatedAt: '2026-11-24T14:02:00Z',
+      sessions: [],
+      ...(pullRequests ? { pullRequests: pullRequests as never } : {}),
+    },
+  });
+  const entries = [
+    { repo: 'gabinsmd/vigie', number: 22, handledBy: 'pilote', reason: 'Dependabot mineure : le pilote la fusionne.' },
+    { repo: 'GabinSMD/Vigie', number: 11, handledBy: 'attente', reason: 'Tu as décidé d\'attendre <b>la stable</b>.' },
+    { repo: 'GabinSMD/autre', number: 92, handledBy: 'pilote', reason: 'Autre dépôt : sans effet ici.' },
+  ];
+
+  const renderHome = (data: ReturnType<typeof buildLiveData>) => {
+    window.location.hash = '#/';
+    return render(
+      <DataSetProvider value={data}>
+        <StoreProvider>
+          <HashRouter>
+            <Shell />
+          </HashRouter>
+        </StoreProvider>
+      </DataSetProvider>,
+    );
+  };
+
+  it('sort les PR prises en charge de « À valider » et du compteur, et les liste à part', () => {
+    const data = buildLiveData(withPrs, snap(entries), NOW);
+    expect(data.actionItems.map((i) => i.id)).toEqual(['pr-vigie-#92']);
+    expect(data.handledPrs).toEqual([
+      { id: 'pr-vigie-#22', projectId: 'vigie', prNumber: '#22', title: 'Bump mineur', handledBy: 'pilote', reason: 'Dependabot mineure : le pilote la fusionne.' },
+      { id: 'pr-vigie-#11', projectId: 'vigie', prNumber: '#11', title: 'Bump majeur', handledBy: 'attente', reason: 'Tu as décidé d\'attendre <b>la stable</b>.' },
+    ]);
+
+    renderHome(data);
+    const toValidate = screen.getByRole('region', { name: /À valider/ });
+    expect(within(toValidate).getByText('Vraie attente')).toBeInTheDocument();
+    expect(within(toValidate).queryByText('Bump mineur')).not.toBeInTheDocument();
+    expect(within(toValidate).queryByText('Bump majeur')).not.toBeInTheDocument();
+
+    const pilot = screen.getByText('Le pilote s\'en occupe (1)').closest('details')!;
+    const hold = screen.getByText('En attente par ta décision (1)').closest('details')!;
+    expect(pilot).not.toHaveAttribute('open');
+    expect(hold).not.toHaveAttribute('open');
+    expect(within(pilot).getByText('Bump mineur')).toBeInTheDocument();
+    expect(within(pilot).getByText('Dependabot mineure : le pilote la fusionne.')).toBeInTheDocument();
+    expect(within(hold).getByText('Bump majeur')).toBeInTheDocument();
+    // Raison affichée comme texte, jamais comme HTML.
+    expect(within(hold).getByText('Tu as décidé d\'attendre <b>la stable</b>.')).toBeInTheDocument();
+
+    const nav = screen.getByRole('navigation', { name: 'Navigation principale' });
+    expect(within(nav).getByText(/1 élément en attente/)).toBeInTheDocument();
+  });
+
+  it('sans le champ, rien ne change : toutes les PR prêtes restent dans « À valider »', () => {
+    const data = buildLiveData(withPrs, snap(), NOW);
+    expect(data.handledPrs).toEqual([]);
+    expect(data.actionItems.map((i) => i.id)).toEqual(['pr-vigie-#92', 'pr-vigie-#22', 'pr-vigie-#11']);
+    renderHome(data);
+    expect(screen.queryByText(/Le pilote s'en occupe/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/En attente par ta décision/)).not.toBeInTheDocument();
+    expect(within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByText(/3 éléments en attente/)).toBeInTheDocument();
+  });
+
+  it('une PR sans entrée garde le comportement actuel', () => {
+    const data = buildLiveData(withPrs, snap([entries[0]]), NOW);
+    expect(data.actionItems.map((i) => i.id)).toEqual(['pr-vigie-#92', 'pr-vigie-#11']);
+    expect(data.handledPrs.map((h) => h.id)).toEqual(['pr-vigie-#22']);
+  });
+
+  it('seules les PR prises en charge ⇒ « 0 élément » mais la section repliée reste visible', () => {
+    const only: ProjetsResponse = { ...withPrs, projects: [{ ...withPrs.projects[0]!, pullRequests: [pr(22, 'Bump mineur')] }] };
+    const data = buildLiveData(only, snap(entries), NOW);
+    expect(data.actionItems).toEqual([]);
+    expect(data.projects[0]!.status).toBe('neutre');
+    renderHome(data);
+    expect(screen.getByText(/0 élément/)).toBeInTheDocument();
+    expect(screen.getByText('Le pilote s\'en occupe (1)')).toBeInTheDocument();
+  });
+});
