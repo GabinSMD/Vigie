@@ -58,7 +58,7 @@ export function Projet() {
           ))}
         </div>
       </nav>
-      <div className="body">
+      <div className="body cols">
         {current === 'sessions' && <SessionsTab project={project} />}
         {current === 'pr' && <PrTab project={project} />}
         {current === 'issues' && <IssuesTab project={project} />}
@@ -125,7 +125,7 @@ function SessionsTab({ project }: { project: Project }) {
         );
       })}
       {answered.length > 0 && (
-        <section aria-labelledby="sec-answered" style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 8 }}>
+        <section aria-labelledby="sec-answered" className="sec mt">
           <h2 id="sec-answered" className="h2">
             Répondues récemment
           </h2>

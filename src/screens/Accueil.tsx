@@ -187,10 +187,10 @@ export function Accueil() {
         </div>
       )}
 
-      <div className="body">
+      <div className="body cols">
         <LaunchedList sessions={state.launched} />
         {blocking.length > 0 && (
-          <section aria-labelledby="sec-blk" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          <section aria-labelledby="sec-blk" className="sec">
             <h2 id="sec-blk" className="h2">
               Bloque un agent ({blocking.length})
             </h2>
@@ -198,7 +198,7 @@ export function Accueil() {
           </section>
         )}
         {waiting.length + sent.length + answered.length > 0 && (
-          <section aria-labelledby="sec-dec" style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 8 }}>
+          <section aria-labelledby="sec-dec" className="sec mt">
             <h2 id="sec-dec" className="h2">
               En attente de ta réponse ({waiting.length})
             </h2>
@@ -213,7 +213,7 @@ export function Accueil() {
           </section>
         )}
         {toValidate.length > 0 && (
-          <section aria-labelledby="sec-val" style={{ display: 'flex', flexDirection: 'column', gap: 12, marginTop: 8 }}>
+          <section aria-labelledby="sec-val" className="sec mt">
             <h2 id="sec-val" className="h2">
               À valider ({toValidate.length})
             </h2>
