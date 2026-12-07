@@ -59,7 +59,8 @@ function mapPr(project: ApiProject, pr: ApiPullRequest, sessions: Session[]): Pu
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
 function projectLine(sessions: Session[], prs: PullRequest[], issues: number, error?: string): string {
-  if (error) return `Lecture GitHub impossible : ${error}`;
+  // Jamais le texte de l'erreur : il peut venir de Cloudflare ou de GitHub (en anglais, avec des adresses).
+  if (error) return 'Lecture GitHub impossible, réessaie dans un instant.';
   const waiting = sessions.filter((s) => s.waitingFor).length;
   const parts = [
     plural(sessions.length, 'session', 'sessions'),

@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Decision, DecisionsResponse } from '../../src/data/api';
-import { handle, type Deps, type Env } from './index';
+import { handle, type Env } from './index';
 import { dependabotMajor } from './decisions';
+import { fakeGithub, writes, type FakeRepo } from './test/github';
 
 let pem = '';
 
@@ -27,41 +28,11 @@ const makeEnv = (snapshot: unknown = null): Env => ({
   } as unknown as KVNamespace,
 });
 
-const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
-
 /** Entoure des lignes d'un bloc de code `decision`. */
 const block = (...lines: string[]) => ['```decision', ...lines, '```'].join('\n');
 
 const minimal = (id: string, ...extra: string[]) =>
   block(`id: ${id}`, 'question: On y va ?', 'context: Une ligne de contexte.', 'reversible: oui', 'topic: technique', ...extra);
-
-interface FakeRepo {
-  issues?: unknown[];
-  pulls?: unknown[];
-  checks?: Record<string, unknown[]>;
-  fail?: boolean;
-}
-
-/** GitHub simulé : jamais de réseau. Garde la liste des appels pour vérifier la lecture seule. */
-function fakeGithub(repos: Record<string, FakeRepo>) {
-  const calls: { url: string; method: string }[] = [];
-  const fetch: Deps['fetch'] = async (input, init) => {
-    calls.push({ url: input, method: init?.method ?? 'GET' });
-    const path = input.replace('https://api.github.com', '');
-    if (path.startsWith('/app/installations/')) return ok({ token: 'ghs_FAKE', expires_at: '2026-11-26T11:00:00Z' });
-    const m = /^\/repos\/([^/]+\/[^/?]+)(.*)$/.exec(path);
-    const repo = m ? repos[m[1]] : undefined;
-    if (!m || !repo) return new Response('{}', { status: 404 });
-    if (repo.fail) return new Response('{}', { status: 500 });
-    const rest = m[2];
-    if (rest.startsWith('/issues?')) return ok(repo.issues ?? []);
-    if (rest.startsWith('/pulls?')) return ok(repo.pulls ?? []);
-    const sha = /^\/commits\/([^/]+)\/check-runs/.exec(rest)?.[1];
-    if (sha) return ok({ check_runs: repo.checks?.[sha] ?? [] });
-    return new Response('{}', { status: 404 });
-  };
-  return { fetch, calls };
-}
 
 const projets = [
   { id: 'vigie', owner: 'GabinSMD', repo: 'Vigie', nom: 'Vigie' },
@@ -102,7 +73,8 @@ const dependabot = (number: number, title: string) =>
   });
 
 async function call(repos: Record<string, FakeRepo>, snapshot: unknown = null) {
-  const gh = fakeGithub(repos);
+  // Les deux dépôts existent et restent vides, sauf si le test les décrit.
+  const gh = fakeGithub({ 'GabinSMD/Vigie': {}, 'SIMOND-ANCE-BROS/ecole-saas': {}, ...repos });
   const logs: string[] = [];
   const response = await handle(new Request('https://vigie.example.org/api/decisions'), makeEnv(snapshot), {
     fetch: gh.fetch,
@@ -123,7 +95,6 @@ describe('GET /api/decisions : issues étiquetées `decision`', () => {
       'GabinSMD/Vigie': {
         issues: [
           issue(5, `Contexte libre.\n\n${minimal('5-choix-nom', 'option: a | Nom A', 'option: b | Nom B', 'recommended: a')}`),
-          issue(12, minimal('12-vue-comme-issue'), { pull_request: {} }),
           issue(6, null),
         ],
       },
@@ -151,11 +122,10 @@ describe('GET /api/decisions : issues étiquetées `decision`', () => {
       askedBy: { kind: 'issue', number: 5 },
       source: 'issue',
     });
-    // Une PR renvoyée par la liste des issues n'est pas lue deux fois.
-    expect(find(body, 'vigie', '12-vue-comme-issue')).toBeUndefined();
-    const issuesCall = calls.find((c) => c.url.includes('/repos/GabinSMD/Vigie/issues'))!;
-    expect(new URL(issuesCall.url).searchParams.get('labels')).toBe('decision');
-    expect(new URL(issuesCall.url).searchParams.get('state')).toBe('open');
+    // Issues ouvertes étiquetées `decision` seulement ; GraphQL ne mêle pas les PR aux issues.
+    const query = calls.find((c) => c.query)!.query!;
+    expect(query).toMatch(/issues\(states: OPEN, labels: \["decision"\]/);
+    expect(query).toMatch(/pullRequests\(states: OPEN/);
   });
 
   it('retire les adresses e-mail et numéros de téléphone des blocs (ils ne passent pas par le pilote)', async () => {
@@ -208,14 +178,14 @@ describe('GET /api/decisions : descriptions des PR', () => {
       blocking: true,
       links: [{ kind: 'issue', number: 5 }],
     });
-    const vigieCalls = calls.filter((c) => c.url.includes('/repos/GabinSMD/Vigie')).map((c) => new URL(c.url).pathname);
-    expect(vigieCalls.sort()).toEqual(['/repos/GabinSMD/Vigie/issues', '/repos/GabinSMD/Vigie/pulls']);
+    // Une seule lecture GraphQL par projet.
+    expect(calls.filter((c) => c.url.endsWith('/graphql'))).toHaveLength(projets.length);
   });
 
   it('ne fait que des lectures et ne renvoie jamais le jeton', async () => {
     const { text, calls } = await call({ 'GabinSMD/Vigie': { pulls: [pull(12, minimal('12-x'))] } });
     expect(text).not.toContain('ghs_FAKE');
-    expect(calls.filter((c) => c.method !== 'GET' && !c.url.includes('/access_tokens'))).toEqual([]);
+    expect(writes(calls)).toEqual([]);
   });
 });
 
@@ -251,7 +221,14 @@ describe('GET /api/decisions : Dependabot majeures (§ 5.5, D14)', () => {
     expect(d).not.toHaveProperty('recommended');
   });
 
-  it("ignore les montées mineures, les PR d'autres auteurs, et ne lit la CI que des majeures", async () => {
+  it("un humain nommé « dependabot » n'est pas Dependabot : seul le compte Bot compte", async () => {
+    const { body } = await call({
+      'GabinSMD/Vigie': { pulls: [pull(45, null, { title: 'Bump vite from 6.0.0 to 7.0.0', user: { login: 'dependabot' }, author_association: 'NONE' })] },
+    });
+    expect(body.decisions).toEqual([]);
+  });
+
+  it("ignore les montées mineures et les PR d'autres auteurs, sans lecture en plus pour la CI", async () => {
     const { body, calls } = await call({
       'GabinSMD/Vigie': {
         pulls: [
@@ -265,8 +242,7 @@ describe('GET /api/decisions : Dependabot majeures (§ 5.5, D14)', () => {
     expect(body.decisions.map((d) => d.id)).toEqual(['dependabot-44']);
     expect(find(body, 'vigie', 'dependabot-44')!.question).toBe('Passer @types/node de la version 22 à 24 ?');
     expect(find(body, 'vigie', 'dependabot-44')!.context[1]).toBe('CI : aucun check');
-    const checkCalls = calls.filter((c) => c.url.includes('/check-runs')).map((c) => new URL(c.url).pathname);
-    expect(checkCalls).toEqual(['/repos/GabinSMD/Vigie/commits/sha44/check-runs']);
+    expect(calls.filter((c) => !c.url.endsWith('/graphql') && !c.url.endsWith('/access_tokens'))).toEqual([]);
   });
 
   it("un bloc de même id dans une issue `decision` de confiance l'emporte (pour ajouter une recommandation), liens fusionnés", async () => {
@@ -539,5 +515,45 @@ describe('GET /api/decisions : journal et erreurs', () => {
     expect(response.status).toBe(200);
     expect(body.decisions.map((d) => d.id)).toEqual(['5-x']);
     expect(body.errors).toEqual([{ projectId: 'ecole-saas', error: 'github_500' }]);
+  });
+
+  it("le message brut de Cloudflare ne sort pas : code court dans `errors`, détail au journal", async () => {
+    const raw = 'Too many subrequests by single Worker invocation. To configure this limit, refer to https://developers.cloudflare.com/workers/';
+    const { text, body, logs } = await call({ 'SIMOND-ANCE-BROS/ecole-saas': { throws: raw } });
+    expect(body.errors).toEqual([{ projectId: 'ecole-saas', error: 'github_unavailable' }]);
+    expect(text).not.toContain('Too many subrequests');
+    expect(text).not.toContain('cloudflare.com');
+    expect(logs).toEqual([`decisions: ecole-saas : lecture GitHub impossible : ${raw}`]);
+  });
+
+  it('erreur GraphQL (dépôt introuvable) : code stable', async () => {
+    const { body } = await call({ 'SIMOND-ANCE-BROS/ecole-saas': { graphqlError: 'NOT_FOUND' } });
+    expect(body.errors).toEqual([{ projectId: 'ecole-saas', error: 'github_404' }]);
+  });
+});
+
+describe('GET /api/decisions : nombre de sous-requêtes', () => {
+  it('8 projets et 30 PR Dependabot majeures chacun : un jeton par compte et une lecture par projet, rien par PR', async () => {
+    const comptes = ['GabinSMD', 'SIMOND-ANCE-BROS', 'DentiSync'];
+    const huit = Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, owner: comptes[i % 3]!, repo: `r${i}`, nom: `Projet ${i}` }));
+    const repos = Object.fromEntries(
+      huit.map((p) => [
+        `${p.owner}/${p.repo}`,
+        {
+          pulls: Array.from({ length: 30 }, (_, n) => dependabot(n + 1, `Bump lib${n} from 1.0.0 to 2.0.0`)),
+          checks: Object.fromEntries(Array.from({ length: 30 }, (_, n) => [`sha${n + 1}`, [{ name: 'Tests', status: 'completed', conclusion: 'success' }]])),
+          issues: Array.from({ length: 50 }, (_, n) => issue(100 + n, minimal(`${100 + n}-q`))),
+        },
+      ]),
+    );
+    const gh = fakeGithub(repos);
+    const env = { ...makeEnv(), GITHUB_INSTALLATIONS: JSON.stringify({ GabinSMD: 1, 'SIMOND-ANCE-BROS': 2, DentiSync: 3 }) };
+    const response = await handle(new Request('https://vigie.example.org/api/decisions'), env, { fetch: gh.fetch, projets: huit, now: () => NOW });
+    const body = (await response.json()) as DecisionsResponse;
+    expect(body.errors).toEqual([]);
+    expect(body.decisions.filter((d) => d.source === 'dependabot')).toHaveLength(8 * 30);
+    expect(body.decisions.filter((d) => d.source === 'dependabot').every((d) => d.context[1] === 'CI : réussie')).toBe(true);
+    // Plafond fixe : 3 jetons + 8 lectures = 11, loin des 50 sous-requêtes de Cloudflare.
+    expect(gh.calls.length).toBeLessThanOrEqual(11);
   });
 });

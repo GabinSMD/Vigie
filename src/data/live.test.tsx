@@ -107,7 +107,9 @@ describe('données réelles dans l\'app', () => {
     renderLive('#/projets');
     expect(screen.queryByText(/Coût du jour/)).not.toBeInTheDocument();
     expect(screen.queryByText(/ sur \d+ \$/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Lecture GitHub impossible : github_403/)).toBeInTheDocument();
+    // Message court en français ; le code (github_403…) reste dans l'API et le journal du Worker.
+    expect(screen.getByText('Lecture GitHub impossible, réessaie dans un instant.')).toBeInTheDocument();
+    expect(screen.queryByText(/github_403/)).not.toBeInTheDocument();
   });
 
   it('Projet : pas d\'onglet Coût', () => {

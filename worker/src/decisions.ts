@@ -3,8 +3,8 @@ import { parseDecisionBlocks, toDecision, type ParseResult } from '../../src/dat
 import { redactPersonalDataDeep } from '../../src/data/personalData';
 import { looksLikeSecret } from '../../src/data/secrets';
 import type { SessionSnapshot, SnapshotSession } from '../../src/data/snapshot';
-import type { GithubClient } from './github';
-import { checkState, overallCi, type ProjetConfig } from './projets';
+import { errorCode, type GithubClient } from './github';
+import { CHECKS_FRAGMENT, commitChecks, overallCi, type GqlCommitChecks, type ProjetConfig } from './projets';
 
 /**
  * Décisions en attente de ta réponse (docs/specs/en-attente-de-reponse.md § 5.2, 5.3, 5.5).
@@ -15,24 +15,54 @@ import { checkState, overallCi, type ProjetConfig } from './projets';
 
 export type Log = (line: string) => void;
 
+/** Issue ou PR lue en GraphQL, ramenée aux champs utiles (mêmes noms qu'avant en REST). */
 interface GhIssue {
   number: number;
   author_association?: string;
   body?: string | null;
   created_at: string;
-  pull_request?: unknown;
 }
-interface GhPull {
-  number: number;
-  author_association?: string;
+interface GhPull extends GhIssue {
   title: string;
-  body?: string | null;
-  created_at: string;
-  user?: { login: string } | null;
-  head: { sha: string };
+  /** Login de l'auteur ; `dependabot[bot]` pour Dependabot (GraphQL le rend sans `[bot]`, recomposé à la lecture). */
+  login: string | null;
+  checks: ApiCheck[];
 }
-interface GhCheckRuns {
-  check_runs: { name: string; status: string; conclusion: string | null }[];
+
+/** Une seule lecture GitHub par projet : issues `decision`, PR ouvertes et CI de leur dernier commit. */
+const DECISIONS_QUERY = `query Decisions($owner: String!, $repo: String!) {
+  repository(owner: $owner, name: $repo) {
+    issues(states: OPEN, labels: ["decision"], first: 50, orderBy: { field: CREATED_AT, direction: DESC }) {
+      nodes { number body createdAt authorAssociation }
+    }
+    pullRequests(states: OPEN, first: 30, orderBy: { field: CREATED_AT, direction: DESC }) {
+      nodes {
+        number title body createdAt authorAssociation
+        author { __typename login }
+        headCommit: commits(last: 1) { nodes { commit { ...CommitChecks } } }
+      }
+    }
+  }
+}
+${CHECKS_FRAGMENT}`;
+
+interface GqlItem {
+  number: number;
+  body: string | null;
+  createdAt: string;
+  authorAssociation: string;
+}
+interface GqlDecisions {
+  repository: {
+    issues: { nodes: (GqlItem | null)[] };
+    pullRequests: {
+      nodes: (GqlItem & {
+        title: string;
+        author: { __typename: string; login: string } | null;
+        headCommit: { nodes: ({ commit: GqlCommitChecks } | null)[] };
+      } | null)[];
+    };
+  } | null;
 }
 
 const DEPENDABOT = 'dependabot[bot]';
@@ -78,15 +108,13 @@ export function dependabotMajor(title: string): { name: string; from: number; to
 const CI_LABEL: Record<CiState, string> = { success: 'réussie', failure: 'en échec', pending: 'en cours', none: 'aucun check' };
 
 
-async function dependabotDecision(
-  gh: GithubClient,
+function dependabotDecision(
   p: ProjetConfig,
   pr: GhPull,
   bump: { name: string; from: number; to: number },
   log: Log,
-): Promise<Decision | null> {
-  const runs = await gh.get<GhCheckRuns>(p.owner, `/repos/${p.owner}/${p.repo}/commits/${pr.head.sha}/check-runs?per_page=50`);
-  const checks: ApiCheck[] = runs.check_runs.map((r) => ({ name: r.name, state: checkState(r) }));
+): Decision | null {
+  const checks = pr.checks;
   const block: DecisionBlock = {
     id: `dependabot-${pr.number}`,
     kind: 'choix',
@@ -114,11 +142,27 @@ async function dependabotDecision(
 /* --- Issues et PR (§ 5.2) --- */
 
 async function readProjectDecisions(gh: GithubClient, p: ProjetConfig, log: Log): Promise<Decision[]> {
-  const base = `/repos/${p.owner}/${p.repo}`;
-  const [issues, pulls] = await Promise.all([
-    gh.get<GhIssue[]>(p.owner, `${base}/issues?state=open&labels=decision&per_page=50`),
-    gh.get<GhPull[]>(p.owner, `${base}/pulls?state=open&per_page=30`),
-  ]);
+  const { repository: repo } = await gh.graphql<GqlDecisions>(p.owner, DECISIONS_QUERY, { owner: p.owner, repo: p.repo });
+  if (!repo) throw new Error('github_404');
+  const issues: GhIssue[] = repo.issues.nodes.flatMap((i) =>
+    i ? [{ number: i.number, body: i.body, created_at: i.createdAt, author_association: i.authorAssociation }] : [],
+  );
+  const pulls: GhPull[] = repo.pullRequests.nodes.flatMap((pr) =>
+    pr
+      ? [
+          {
+            number: pr.number,
+            title: pr.title,
+            body: pr.body,
+            created_at: pr.createdAt,
+            author_association: pr.authorAssociation,
+            // Un compte Bot n'a pas de homonyme humain : seul le Bot `dependabot` devient `dependabot[bot]`.
+            login: pr.author ? (pr.author.__typename === 'Bot' ? `${pr.author.login.replace(/\[bot\]$/, '')}[bot]` : pr.author.login) : null,
+            checks: commitChecks(pr.headCommit.nodes[0]?.commit),
+          },
+        ]
+      : [],
+  );
   const out: Decision[] = [];
   const fromText = (
     item: { body?: string | null; author_association?: string },
@@ -137,19 +181,20 @@ async function readProjectDecisions(gh: GithubClient, p: ProjetConfig, log: Log)
   };
 
   for (const i of issues) {
-    if (i.pull_request) continue; // Les PR sont lues par la liste des PR.
     fromText(i, `issue #${i.number}`, { askedAt: i.created_at, askedBy: { kind: 'issue', number: i.number }, source: 'issue' });
   }
   for (const pr of pulls) {
-    if (pr.user?.login === DEPENDABOT) continue; // Décision générée plus bas ; la description n'est pas lue.
+    if (pr.login === DEPENDABOT) continue; // Décision générée plus bas ; la description n'est pas lue.
     fromText(pr, `PR #${pr.number}`, { askedAt: pr.created_at, askedBy: { kind: 'pr', number: pr.number }, source: 'pr' });
   }
   const majors = pulls.flatMap((pr) => {
-    const bump = pr.user?.login === DEPENDABOT ? dependabotMajor(pr.title) : null;
+    const bump = pr.login === DEPENDABOT ? dependabotMajor(pr.title) : null;
     return bump ? [{ pr, bump }] : [];
   });
-  const generated = await Promise.all(majors.map(({ pr, bump }) => dependabotDecision(gh, p, pr, bump, log)));
-  for (const d of generated) if (d) out.push(d);
+  for (const { pr, bump } of majors) {
+    const d = dependabotDecision(p, pr, bump, log);
+    if (d) out.push(d);
+  }
   return out;
 }
 
@@ -316,7 +361,10 @@ export async function readDecisions(
   const perProject = await Promise.all(
     config.map((p) =>
       readProjectDecisions(gh, p, log).catch((error: unknown) => {
-        errors.push({ projectId: p.id, error: error instanceof Error ? error.message : 'erreur inconnue' });
+        // Un code court pour l'écran ; le message brut (Cloudflare, GitHub) ne va qu'au journal.
+        const { code, detail } = errorCode(error);
+        log(`decisions: ${p.id} : lecture GitHub impossible : ${detail}`);
+        errors.push({ projectId: p.id, error: code });
         return [] as Decision[];
       }),
     ),
