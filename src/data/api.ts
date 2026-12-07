@@ -156,37 +156,28 @@ export interface DecisionsResponse {
 
 /* --- Ordres (docs/specs/en-attente-de-reponse.md § 4, docs/api-ordres.md) --- */
 
-/** Liste fermée des types d'ordres : `repondre` seulement en V1. */
-export const ORDRE_TYPES = ['repondre'] as const;
+/** Liste fermée des types d'ordres : `repondre` (lot 4 de #22) et `consigne` (#94). */
+export const ORDRE_TYPES = ['repondre', 'consigne'] as const;
 export type OrdreType = (typeof ORDRE_TYPES)[number];
 
-/** Où le pilote transmet la réponse : recopié par le Worker depuis la décision, jamais pris dans la requête. */
+/** Où le pilote transmet l'ordre : recopié par le Worker depuis la décision ou l'instantané, jamais pris dans la requête. */
 export type OrdreTarget =
   | { kind: 'session'; id: string; fallbackIssue?: number }
   | { kind: 'issue'; number: number }
   | { kind: 'pr'; number: number }
   | { kind: 'dependabot'; number: number };
 
-/** Ordre tel que le Worker le stocke dans D1 et le donne au pilote. */
-export interface Ordre {
+/** Champs communs à tous les ordres, tels que le Worker les stocke dans D1 et les donne au pilote. */
+interface OrdreBase {
   id: string;
-  type: OrdreType;
   /** ISO 8601 UTC. */
   createdAt: string;
   /** ISO 8601 UTC (D10). */
   expiresAt: string;
-  /** Qui a répondu : l'étiquette fixe `gabin` (seule l'adresse autorisée peut répondre ; elle reste dans le journal). */
+  /** Qui a envoyé : l'étiquette fixe `gabin` (seule l'adresse autorisée peut envoyer ; elle reste dans le journal). */
   by: string;
   projectId: string;
-  decisionId: string;
-  /** Question de la décision au moment de la réponse, pour le gabarit du pilote. */
-  question: string;
   target: OrdreTarget;
-  optionId: string;
-  /** Libellé de l'option au moment de la réponse. */
-  optionLabel: string;
-  /** Texte brut de Gabin : une donnée, jamais une commande. */
-  text?: string;
   status: OrdreStatus;
   /** ISO 8601 UTC : moment où le pilote l'a pris. */
   takenAt?: string;
@@ -195,13 +186,71 @@ export interface Ordre {
   reason?: string;
 }
 
-/** Corps de `POST /api/ordres`. `target`, la question et les options sont relus par le Worker. */
-export interface OrdreRequest {
-  type: OrdreType;
+/** Réponse à une décision. */
+export interface OrdreRepondre extends OrdreBase {
+  type: 'repondre';
+  decisionId: string;
+  /** Question de la décision au moment de la réponse, pour le gabarit du pilote. */
+  question: string;
+  optionId: string;
+  /** Libellé de l'option au moment de la réponse. */
+  optionLabel: string;
+  /** Texte brut de Gabin : une donnée, jamais une commande. */
+  text?: string;
+}
+
+/**
+ * Consigne libre pour une session de l'instantané (#94). `target` vaut toujours `{kind: 'session', id: sessionId}`.
+ * Le pilote la transmet telle quelle, précédée de `CONSIGNE_PREFIX` (`src/data/consigne.ts`), sans l'exécuter.
+ */
+export interface OrdreConsigne extends OrdreBase {
+  type: 'consigne';
+  sessionId: string;
+  /** 1000 caractères au plus, sans secret, sans e-mail ni téléphone, sans caractère de contrôle. */
+  text: string;
+}
+
+/** Ordre tel que le Worker le stocke dans D1 et le donne au pilote. */
+export type Ordre = OrdreRepondre | OrdreConsigne;
+
+/** Corps de `POST /api/ordres` pour une réponse. `target`, la question et les options sont relus par le Worker. */
+export interface RepondreRequest {
+  type: 'repondre';
   projectId: string;
   decisionId: string;
   optionId: string;
   text?: string;
+}
+
+/** Corps de `POST /api/ordres` pour une consigne. La session doit être dans l'instantané courant. */
+export interface ConsigneRequest {
+  type: 'consigne';
+  projectId: string;
+  sessionId: string;
+  text: string;
+}
+
+export type OrdreRequest = RepondreRequest | ConsigneRequest;
+
+/** Consigne telle que l'app l'affiche sur la fiche de la session (`GET /api/consignes`). */
+export interface ConsigneState {
+  id: string;
+  projectId: string;
+  sessionId: string;
+  text: string;
+  status: OrdreStatus;
+  createdAt: string;
+  expiresAt: string;
+  takenAt?: string;
+  doneAt?: string;
+  result?: string;
+  reason?: string;
+}
+
+/** Réponse de `GET /api/consignes?sessionId=…` (app) : de la plus récente à la plus ancienne. */
+export interface ConsignesResponse {
+  generatedAt: string;
+  consignes: ConsigneState[];
 }
 
 /** Réponse de `POST /api/ordres` (201) et de `PATCH /api/ordres/:id` (200). */

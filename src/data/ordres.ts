@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import type { ApiError, DecisionAnswer, Ordre, OrdreRequest, OrdreResponse } from './api';
+import type { ApiError, DecisionAnswer, OrdreRepondre, OrdreResponse, RepondreRequest } from './api';
 import type { DecisionItem } from './decisionState';
 import { useData } from './source';
 import { useStore } from './store';
@@ -28,7 +28,7 @@ export type SendResult =
   /** Rien n'est parti (réseau, connexion expirée, panne) : la réponse reste à envoyer. */
   | { kind: 'error'; message: string };
 
-export const ordreToAnswer = (o: Ordre): DecisionAnswer => ({
+export const ordreToAnswer = (o: OrdreRepondre): DecisionAnswer => ({
   id: o.id,
   status: o.status,
   optionId: o.optionId,
@@ -43,7 +43,7 @@ export const ordreToAnswer = (o: Ordre): DecisionAnswer => ({
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** Dépose l'ordre. Ne lève jamais : le résultat dit quoi afficher. */
-export async function postOrdre(apiUrl: string, req: OrdreRequest, fetchFn: FetchFn = (i, init) => fetch(i, init)): Promise<SendResult> {
+export async function postOrdre(apiUrl: string, req: RepondreRequest, fetchFn: FetchFn = (i, init) => fetch(i, init)): Promise<SendResult> {
   let response: Response;
   try {
     response = await fetchFn(`${apiUrl.replace(/\/$/, '')}/api/ordres`, {
@@ -63,7 +63,7 @@ export async function postOrdre(apiUrl: string, req: OrdreRequest, fetchFn: Fetc
   }
   if (response.status === 201) {
     const body = (await response.json().catch(() => null)) as OrdreResponse | null;
-    return body?.ordre ? { kind: 'ok', answer: ordreToAnswer(body.ordre) } : { kind: 'error', message: NETWORK_ERROR };
+    return body?.ordre?.type === 'repondre' ? { kind: 'ok', answer: ordreToAnswer(body.ordre) } : { kind: 'error', message: NETWORK_ERROR };
   }
   if (response.status === 404 || response.status === 409 || response.status === 422) {
     const body = (await response.json().catch(() => null)) as ApiError | null;
@@ -89,7 +89,7 @@ export const keptMessage = (message: string) => `${message} Ta réponse envoyée
 /** 409 reçus pendant « Modifier » : le pilote a déjà pris (ou transmis) la réponse précédente. */
 const SETTLED_BY_PILOT: Partial<Record<string, DecisionAnswer['status']>> = { deja_transmise: 'pris', deja_repondue: 'fait' };
 
-const request = (item: DecisionItem, optionId: string, text?: string): OrdreRequest => ({
+const request = (item: DecisionItem, optionId: string, text?: string): RepondreRequest => ({
   type: 'repondre',
   projectId: item.decision.projectId,
   decisionId: item.decision.id,

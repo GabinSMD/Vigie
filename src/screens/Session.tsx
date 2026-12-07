@@ -4,6 +4,9 @@ import { BackLink } from '../components/BackLink';
 import { Icon } from '../components/Icon';
 import { StatusPill } from '../components/StatusPill';
 import { ActionButton } from '../components/ActionButton';
+import type { ConsigneState } from '../data/api';
+import { sessionIsOver } from '../data/consigne';
+import { consigneStatusText, useConsignes } from '../data/consigneApi';
 import { useData } from '../data/source';
 import { useStore } from '../data/store';
 import type { EventKind, SessionEvent } from '../data/types';
@@ -21,12 +24,15 @@ const eventStyle: Record<EventKind, { dot: string; word: string }> = {
 
 export function Session() {
   const { projectId, sessionId } = useParams();
-  const { live, findProject, findSession } = useData();
+  const { live, apiUrl, findProject, findSession } = useData();
   const project = findProject(projectId);
   const session = findSession(sessionId);
   const { state, dispatch } = useStore();
   const [consigne, setConsigne] = useState(false);
+  const sentLive = useConsignes(live ? apiUrl : undefined, session?.id);
   if (!project || !session || session.projectId !== project.id) return <NotFound />;
+  /* #94 : en données réelles, la consigne est branchée pour une session qui n'est ni terminée ni déconnectée. */
+  const over = sessionIsOver(session);
 
   const sent = state.consignes[session.id] ?? [];
   const waiting = Boolean(session.waitingFor) && sent.length === 0;
@@ -118,20 +124,63 @@ export function Session() {
             </div>
           </div>
         )}
+        {live && sentLive.consignes && sentLive.consignes.length > 0 && <SentConsignes consignes={sentLive.consignes} />}
         <Timeline events={events} />
       </div>
       <div className="footer-actions">
-        <ActionButton live={live} className="btn pri big full" onClick={() => setConsigne(true)}>
+        <ActionButton
+          live={live}
+          ready
+          className="btn pri big full"
+          disabled={live && over}
+          describedBy={live && over ? 'consigne-off' : undefined}
+          onClick={() => setConsigne(true)}
+        >
           Envoyer une consigne
         </ActionButton>
+        {live && over && (
+          <p className="det" id="consigne-off">
+            Session terminée : elle ne reçoit plus de consigne.
+          </p>
+        )}
         {session.linkedPr && (
           <Link className="btn full" to={`/projets/${project.id}/pr/${session.linkedPr.slice(1)}`}>
             Ouvrir la PR <span className="code">{session.linkedPr}</span>
           </Link>
         )}
       </div>
-      <ConsigneSheet sessionId={consigne ? session.id : null} onClose={() => setConsigne(false)} />
+      <ConsigneSheet sessionId={consigne ? session.id : null} onClose={() => setConsigne(false)} onSent={sentLive.add} />
     </>
+  );
+}
+
+/** Consignes envoyées depuis Vigie (#94) : texte, état (envoyée, transmise, refusée avec la raison, expirée) et heure. */
+function SentConsignes({ consignes }: { consignes: ConsigneState[] }) {
+  return (
+    <section aria-labelledby="consignes-title" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <h2 id="consignes-title" className="h2" style={{ marginTop: 4 }}>
+        Consignes envoyées
+      </h2>
+      <ol className="tl">
+        {consignes.map((c) => {
+          const { word, detail } = consigneStatusText(c);
+          const dot = c.status === 'fait' ? 'dot g' : c.status === 'refuse' || c.status === 'expire' ? 'dot b' : 'dot w';
+          return (
+            <li key={c.id} className="ev">
+              <span className={dot} aria-hidden="true" />
+              <div>
+                <div className="t" style={{ whiteSpace: 'pre-wrap' }}>
+                  {c.text}
+                </div>
+                <p className="det">
+                  <b>{word}</b> · {detail}
+                </p>
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }
 

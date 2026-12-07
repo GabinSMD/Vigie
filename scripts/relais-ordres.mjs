@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Relais des ordres : transmet en une minute les réponses de Vigie aux sessions cloud, sans passer
+// Relais des ordres : transmet en une minute les réponses et les consignes de Vigie aux sessions cloud, sans passer
 // par une session Claude. À lancer sur penny par un minuteur (docs/relais-ordres.md).
 //
 //   node scripts/relais-ordres.mjs            un passage
@@ -58,6 +58,8 @@ async function main() {
   if (!options.dryRun && (await run(claude, ['--version'])).code !== 0) fail('la CLI claude est introuvable (CLAUDE_BIN).');
 
   const { looksLikeSecret } = await import('../src/data/secrets.ts');
+  const { redactPersonalData } = await import('../src/data/personalData.ts');
+  const hasPersonalData = (text) => redactPersonalData(text) !== text;
   const { projets } = JSON.parse(readFileSync(new URL('../config/projets.json', import.meta.url), 'utf8'));
   const hasGh = (await run('gh', ['--version'])).code === 0;
 
@@ -96,7 +98,7 @@ async function main() {
 
   let summary;
   try {
-    summary = await runPass({ api, send, comment, looksLikeSecret, projets, log: say, dryRun: options.dryRun });
+    summary = await runPass({ api, send, comment, looksLikeSecret, hasPersonalData, projets, log: say, dryRun: options.dryRun });
   } catch (error) {
     fail(error.name === 'TimeoutError' ? 'Vigie ne répond pas.' : error.message);
   }

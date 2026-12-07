@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { HashRouter } from 'react-router-dom';
 import { vi } from 'vitest';
 import { App, Shell } from '../App';
-import type { Decision, DecisionsResponse, Ordre, ProjetsResponse, SessionsResponse } from '../data/api';
+import type { Decision, DecisionsResponse, OrdreRepondre, ProjetsResponse, SessionsResponse } from '../data/api';
 import { buildLiveData } from '../data/live';
 import { DataSetProvider } from '../data/source';
 import { CLOCK_TICK, StoreProvider } from '../data/store';
@@ -470,7 +470,7 @@ function renderLive(decisionsResponse: DecisionsResponse | null, apiUrl: string 
   );
 }
 
-const ordre = (body: { decisionId: string; optionId: string; text?: string }, over: Partial<Ordre> = {}): Ordre => ({
+const ordre = (body: { decisionId: string; optionId: string; text?: string }, over: Partial<OrdreRepondre> = {}): OrdreRepondre => ({
   id: 'ord_01JDZ3K6V8Q2ABCDEFGHJKMN',
   type: 'repondre',
   createdAt: '2026-11-24T14:11:00Z',

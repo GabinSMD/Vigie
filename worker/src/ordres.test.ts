@@ -1,9 +1,10 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { Decision, DecisionsResponse, Ordre, OrdreResponse, OrdresResponse } from '../../src/data/api';
+import type { ConsignesResponse, Decision, DecisionsResponse, Ordre, OrdreResponse, OrdresResponse } from '../../src/data/api';
+import { CONSIGNE_MAX, CONSIGNE_MESSAGES } from '../../src/data/consigne';
 import { SECRET_WARNING, orderExpiresAt } from '../../src/data/ordre';
 import { CERTS_FORCE_MIN_MS, resetAccessCache, teamIssuer, verifyAccess } from './access';
 import { configured, handle, type Deps, type Env } from './index';
-import { ABANDONED_REASON, ANSWER_BATCH, MESSAGES, REPLACED_ABANDONED_REASON, TAKEN_TTL_MS, attachAnswers, newOrdreId } from './ordres';
+import { ABANDONED_REASON, ANSWER_BATCH, CONSIGNE_ABANDONED_REASON, MESSAGES, REPLACED_ABANDONED_REASON, TAKEN_TTL_MS, attachAnswers, newOrdreId } from './ordres';
 import { AUD, CERTS_URL, TEAM, claims, makeTeam, type TestTeam } from './test/access';
 import { fakeD1 } from './test/d1';
 
@@ -92,10 +93,27 @@ const snapshot = {
       ],
       deliverables: [{ id: 'livrable-ecran', title: "L'écran des décisions" }],
     },
+    { id: 'session_01FIN', projectId: 'vigie', role: 'Développeur', title: 'Finie', status: 'ok', statusLabel: 'Terminée', line: '', summary: '', events: [] },
+    {
+      id: 'session_01OFF',
+      projectId: 'vigie',
+      role: 'Développeur',
+      title: 'Partie',
+      status: 'bloque',
+      statusLabel: 'Déconnectée',
+      line: '',
+      summary: '',
+      events: [],
+      disconnected: { lastSeen: '2026-11-26T10:00:00Z' },
+    },
+    { id: 'session_01AUTRE', projectId: 'second', role: 'Développeur', title: 'Ailleurs', status: 'neutre', statusLabel: 'En cours', line: '', summary: '', events: [] },
   ],
 };
 
-const projets = [{ id: 'vigie', owner: 'GabinSMD', repo: 'Vigie', nom: 'Vigie' }];
+const projets = [
+  { id: 'vigie', owner: 'GabinSMD', repo: 'Vigie', nom: 'Vigie' },
+  { id: 'second', owner: 'GabinSMD', repo: 'second', nom: 'Second' },
+];
 
 const kv = (value: string | null) => ({ get: async () => value }) as unknown as KVNamespace;
 
@@ -502,7 +520,7 @@ describe('ordres côté pilote', () => {
     const ok = await asPilot(ctx, 'GET', '/api/ordres?status=en_attente');
     expect(ok.status).toBe(200);
     const body = (await ok.json()) as OrdresResponse;
-    expect(body.ordres.map((o) => [o.decisionId, o.status, o.text])).toEqual([['1039-critere-reprise', 'en_attente', undefined]]);
+    expect(body.ordres.map((o) => [o.type === 'repondre' ? o.decisionId : '', o.status, o.text])).toEqual([['1039-critere-reprise', 'en_attente', undefined]]);
     // L'adresse de Gabin ne circule pas jusqu'au pilote.
     expect(JSON.stringify(body)).not.toContain('gabin@example.org');
     expect(ctx.logs.join('\n')).not.toContain(PILOT_TOKEN);
@@ -816,5 +834,222 @@ describe('vérification Access', () => {
     expect(teamIssuer('https://equipe.cloudflareaccess.com/')).toBe('https://equipe.cloudflareaccess.com');
     expect(teamIssuer('evil.example.org')).toBeNull();
     expect(teamIssuer('equipe.cloudflareaccess.com.evil.org')).toBeNull();
+  });
+});
+
+/* --- Consignes (#94) --- */
+
+const consigne = (text: unknown, sessionId: unknown = 'session_01ABC', projectId: unknown = 'vigie') => ({ type: 'consigne', projectId, sessionId, text });
+
+async function consignesOf(ctx: Ctx, sessionId: string, who: { email: string } | { common_name: string } = GABIN, withJwt = true) {
+  const headers: Record<string, string> = withJwt ? { 'Cf-Access-Jwt-Assertion': await team.sign(claims(ctx.deps.now().getTime(), who)) } : {};
+  return handle(new Request(url(`/api/consignes?sessionId=${encodeURIComponent(sessionId)}`), { headers }), ctx.env, ctx.deps);
+}
+
+describe('POST /api/ordres : consigne', () => {
+  it('consigne valide : créée pour la session de l’instantané, lue par le pilote, marquée fait, visible « transmise »', async () => {
+    const ctx = setup();
+    const ordre = await created(await asUser(ctx, consigne('  Pousse la branche\r\npuis ouvre la PR.  ')));
+    expect(ordre).toMatchObject({
+      type: 'consigne',
+      projectId: 'vigie',
+      sessionId: 'session_01ABC',
+      target: { kind: 'session', id: 'session_01ABC' },
+      text: 'Pousse la branche\npuis ouvre la PR.',
+      by: 'gabin',
+      status: 'en_attente',
+      expiresAt: orderExpiresAt(NOW).toISOString(),
+    });
+    expect(ordre).not.toHaveProperty('decisionId');
+
+    // Journal : qui, quand, quoi, jamais le texte.
+    const [line] = ctx.journal();
+    expect(line).toMatchObject({ who: 'gabin@example.org', action: 'creer', ordre_id: ordre.id, session_id: 'session_01ABC', decision_id: null, result: 'en_attente' });
+    expect(JSON.stringify(ctx.journal())).not.toContain('Pousse');
+
+    const list = (await (await asPilot(ctx, 'GET', '/api/ordres?status=en_attente')).json()) as OrdresResponse;
+    expect(list.ordres).toEqual([ordre]);
+    expect((await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'pris' })).status).toBe(200);
+    const done = await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'fait', result: 'Transmis à la session' });
+    expect(done.status).toBe(200);
+    expect(ctx.journal().map((j) => [j.action, j.session_id])).toEqual([
+      ['creer', 'session_01ABC'],
+      ['prendre', 'session_01ABC'],
+      ['fait', 'session_01ABC'],
+    ]);
+
+    const fiche = await consignesOf(ctx, 'session_01ABC');
+    expect(fiche.status).toBe(200);
+    const body = (await fiche.json()) as ConsignesResponse;
+    expect(body.consignes).toEqual([
+      expect.objectContaining({ id: ordre.id, status: 'fait', result: 'Transmis à la session', text: 'Pousse la branche\npuis ouvre la PR.' }),
+    ]);
+
+    // Une consigne `fait` n'est jamais rejouée.
+    expect((await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'pris' })).status).toBe(409);
+    expect(((await (await asPilot(ctx, 'GET', '/api/ordres?status=en_attente')).json()) as OrdresResponse).ordres).toEqual([]);
+  });
+
+  it('refuse sans rien créer : session inconnue, d’un autre projet, terminée ou déconnectée, instantané absent', async () => {
+    const cases: [unknown, number, string, Partial<Env>?][] = [
+      [consigne('Fais-le.', 'session_INCONNUE'), 404, 'session_inconnue'],
+      [consigne('Fais-le.', 'session_01AUTRE', 'vigie'), 404, 'session_inconnue'],
+      [consigne('Fais-le.', 'session_01ABC', 'second'), 404, 'session_inconnue'],
+      [consigne('Fais-le.', 'session_01ABC', 'projet-inconnu'), 404, 'session_inconnue'],
+      [consigne('Fais-le.', 'session_01FIN'), 422, 'session_terminee'],
+      [consigne('Fais-le.', 'session_01OFF'), 422, 'session_terminee'],
+      [consigne('Fais-le.'), 404, 'session_inconnue', { VIGIE_SNAPSHOT: kv(null) }],
+      [consigne('Fais-le.'), 404, 'session_inconnue', { VIGIE_SNAPSHOT: kv('{pas du json') }],
+    ];
+    for (const [body, status, error, env] of cases) {
+      const ctx = setup(env);
+      const response = await asUser(ctx, body);
+      expect(response.status, JSON.stringify(body)).toBe(status);
+      expect(await response.json()).toMatchObject({ error });
+      expect(ctx.count('ordres')).toBe(0);
+      expect(ctx.count('journal')).toBe(0);
+    }
+  });
+
+  it('refuse sans rien créer ni journaliser : texte vide, trop long, caractère de contrôle, secret, e-mail, téléphone', async () => {
+    const secret = `ghp_${'a1B2'.repeat(9)}`;
+    const cases: [unknown, number, string][] = [
+      [consigne(''), 422, 'texte_manquant'],
+      [consigne('   \n  '), 422, 'texte_manquant'],
+      [consigne('é'.repeat(CONSIGNE_MAX + 1)), 422, 'texte_trop_long'],
+      [consigne('Pousse\u0007 la branche.'), 422, 'controle'],
+      [consigne('Pousse \u202Ela branche.'), 422, 'controle'],
+      [consigne('Corrige le test\u{E0069}\u{E0067}\u{E006E}'), 422, 'controle'],
+      [consigne('Pousse\u200Bla branche.'), 422, 'controle'],
+      [consigne('Pousse\uFEFF la branche.'), 422, 'controle'],
+      [consigne('Pousse la\u2028branche.'), 422, 'controle'],
+      [consigne(`Utilise ${secret}`), 422, 'secret'],
+      [consigne('password=hunter2'), 422, 'secret'],
+      [consigne('Écris à jean.dupont@example.org'), 422, 'donnees_personnelles'],
+      [consigne('Appelle le 06 12 34 56 78'), 422, 'donnees_personnelles'],
+      [consigne(42), 400, 'bad_request'],
+      [{ type: 'consigne', projectId: 'vigie', text: 'Sans session.' }, 400, 'bad_request'],
+    ];
+    for (const [body, status, error] of cases) {
+      const ctx = setup();
+      const response = await asUser(ctx, body);
+      expect(response.status, error).toBe(status);
+      const json = (await response.json()) as { error: string; message?: string };
+      expect(json.error).toBe(error);
+      if (status === 422) expect(json.message).toBe(CONSIGNE_MESSAGES[error as keyof typeof CONSIGNE_MESSAGES]);
+      expect(ctx.count('ordres')).toBe(0);
+      expect(ctx.count('journal')).toBe(0);
+      expect(ctx.dump()).not.toContain('ghp_');
+    }
+    // 1000 caractères exactement : accepté.
+    expect((await asUser(setup(), consigne('é'.repeat(CONSIGNE_MAX)))).status).toBe(201);
+  });
+
+  it('même authentification que repondre : jeton de service, autre adresse, sans Access, sans CSRF', async () => {
+    const ctx = setup();
+    expect((await asUser(ctx, consigne('Fais-le.'), PILOTE)).status).toBe(403);
+    expect((await asUser(ctx, consigne('Fais-le.'), { email: 'autre@example.org' })).status).toBe(403);
+    const jwt = await team.sign(claims(NOW.getTime(), GABIN));
+    const noAccess = await handle(new Request(url('/api/ordres'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(consigne('Fais-le.')) }), ctx.env, ctx.deps);
+    expect(noAccess.status).toBe(401);
+    const crossSite = await handle(
+      new Request(url('/api/ordres'), {
+        method: 'POST',
+        headers: { 'Cf-Access-Jwt-Assertion': jwt, 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site' },
+        body: JSON.stringify(consigne('Fais-le.')),
+      }),
+      ctx.env,
+      ctx.deps,
+    );
+    expect(crossSite.status).toBe(403);
+    expect(ctx.count('ordres')).toBe(0);
+  });
+
+  it('doublon dans la minute : refusé ; texte différent ou une minute plus tard : accepté', async () => {
+    const ctx = setup();
+    await created(await asUser(ctx, consigne('Pousse la branche.')));
+    const twice = await asUser(ctx, consigne('  Pousse la branche.  '));
+    expect(twice.status).toBe(409);
+    expect(await twice.json()).toMatchObject({ error: 'consigne_en_double', message: MESSAGES.consigne_en_double });
+    expect(ctx.count('ordres')).toBe(1);
+    expect(ctx.count('journal')).toBe(1);
+    await created(await asUser(ctx, consigne('Ouvre la PR.')));
+    // Frontière exacte : 59 999 ms après, encore refusée ; 60 000 ms après, acceptée.
+    ctx.setNow(new Date(NOW.getTime() + 59_999));
+    expect((await asUser(ctx, consigne('Pousse la branche.'))).status).toBe(409);
+    ctx.setNow(new Date(NOW.getTime() + 60_000));
+    await created(await asUser(ctx, consigne('Pousse la branche.')));
+    // Plusieurs consignes peuvent attendre ensemble pour la même session.
+    expect(((await (await asPilot(ctx, 'GET', '/api/ordres?status=en_attente')).json()) as OrdresResponse).ordres).toHaveLength(3);
+    expect(ctx.count('journal')).toBe(3);
+  });
+
+  it('ordre expiré : jamais transmis, affiché « expirée » avec la raison', async () => {
+    const ctx = setup();
+    const ordre = await created(await asUser(ctx, consigne('Pousse la branche.')));
+    ctx.setNow(new Date(Date.parse(ordre.expiresAt) + 1000));
+    expect(((await (await asPilot(ctx, 'GET', '/api/ordres?status=en_attente')).json()) as OrdresResponse).ordres).toEqual([]);
+    expect((await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'pris' })).status).toBe(409);
+    const body = (await (await consignesOf(ctx, 'session_01ABC')).json()) as ConsignesResponse;
+    expect(body.consignes).toEqual([expect.objectContaining({ id: ordre.id, status: 'expire', reason: "Le pilote ne l'a pas prise à temps." })]);
+  });
+
+  it('prise puis abandonnée par le pilote : raison propre aux consignes (peut-être transmise)', async () => {
+    const ctx = setup();
+    const ordre = await created(await asUser(ctx, consigne('Pousse la branche.')));
+    await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'pris' });
+    ctx.setNow(new Date(NOW.getTime() + TAKEN_TTL_MS + 1000));
+    const body = (await (await consignesOf(ctx, 'session_01ABC')).json()) as ConsignesResponse;
+    expect(body.consignes).toEqual([expect.objectContaining({ status: 'refuse', reason: CONSIGNE_ABANDONED_REASON })]);
+    const refused = ((await (await asPilot(ctx, 'GET', '/api/ordres?status=refuse')).json()) as OrdresResponse).ordres;
+    expect(refused).toEqual([expect.objectContaining({ id: ordre.id, reason: CONSIGNE_ABANDONED_REASON })]);
+    expect(CONSIGNE_ABANDONED_REASON).not.toBe(ABANDONED_REASON);
+  });
+
+  it('refus du pilote : visible avec sa raison', async () => {
+    const ctx = setup();
+    const ordre = await created(await asUser(ctx, consigne('Pousse la branche.')));
+    await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'pris' });
+    await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'refuse', reason: 'Session archivée' });
+    const body = (await (await consignesOf(ctx, 'session_01ABC')).json()) as ConsignesResponse;
+    expect(body.consignes).toEqual([expect.objectContaining({ status: 'refuse', reason: 'Session archivée' })]);
+  });
+
+  it("une consigne n'interfère pas avec les réponses aux décisions de la même session", async () => {
+    const ctx = setup();
+    await created(await asUser(ctx, consigne('Pousse la branche.')));
+    const reponse = await created(await asUser(ctx, answer('1039-critere-reprise', 'trois-verts')));
+    expect(reponse.type).toBe('repondre');
+    const decisions = (await (await handle(new Request(url('/api/decisions')), ctx.env, ctx.deps)).json()) as DecisionsResponse;
+    expect(decisions.decisions.find((d) => d.id === '1039-critere-reprise')?.answer?.id).toBe(reponse.id);
+  });
+});
+
+describe('GET /api/consignes', () => {
+  it('réservé à ta connexion : sans Access 401, jeton de service ou autre adresse 403', async () => {
+    const ctx = setup();
+    expect((await consignesOf(ctx, 'session_01ABC', GABIN, false)).status).toBe(401);
+    expect((await consignesOf(ctx, 'session_01ABC', PILOTE)).status).toBe(403);
+    expect((await consignesOf(ctx, 'session_01ABC', { email: 'autre@example.org' })).status).toBe(403);
+    expect((await consignesOf(ctx, '')).status).toBe(400);
+    const post = await handle(new Request(url('/api/consignes'), { method: 'POST' }), ctx.env, ctx.deps);
+    expect(post.status).toBe(405);
+  });
+
+  it('seulement les consignes de la session demandée, de la plus récente à la plus ancienne', async () => {
+    const ctx = setup({
+      VIGIE_SNAPSHOT: kv(
+        JSON.stringify({
+          ...snapshot,
+          sessions: [...snapshot.sessions, { ...snapshot.sessions[1], id: 'session_01DEUX', statusLabel: 'En cours' }],
+        }),
+      ),
+    });
+    const a = await created(await asUser(ctx, consigne('Première.')));
+    ctx.setNow(new Date(NOW.getTime() + 1000));
+    const b = await created(await asUser(ctx, consigne('Seconde.')));
+    await created(await asUser(ctx, consigne('Autre session.', 'session_01DEUX')));
+    const body = (await (await consignesOf(ctx, 'session_01ABC')).json()) as ConsignesResponse;
+    expect(body.consignes.map((c) => c.id)).toEqual([b.id, a.id]);
   });
 });
