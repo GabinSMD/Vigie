@@ -233,3 +233,56 @@ describe('PR prises en charge (instantané `pullRequests`, issue #93)', () => {
     expect(screen.getByText('Le pilote s\'en occupe (1)')).toBeInTheDocument();
   });
 });
+
+describe('projet sans rien à signaler (ni session, ni PR, ni erreur)', () => {
+  const calme: ProjetsResponse = {
+    generatedAt: NOW.toISOString(),
+    projects: [
+      {
+        id: 'waterline',
+        owner: 'GabinSMD',
+        repo: 'waterline',
+        name: 'waterline',
+        url: 'https://github.com/GabinSMD/waterline',
+        defaultBranch: 'main',
+        pullRequests: [],
+        issues: [],
+      },
+    ],
+  };
+  const aucuneSession: SessionsResponse = {
+    snapshotAt: '2026-11-24T14:02:00Z',
+    snapshot: { version: 1, generatedAt: '2026-11-24T14:02:00Z', sessions: [] },
+  };
+
+  function renderCalme(hash: string) {
+    window.location.hash = hash;
+    return render(
+      <DataSetProvider value={buildLiveData(calme, aucuneSession, NOW)}>
+        <StoreProvider>
+          <HashRouter>
+            <Shell />
+          </HashRouter>
+        </StoreProvider>
+      </DataSetProvider>,
+    );
+  }
+
+  it('reçoit un libellé d\'état : la pastille neutre en exige un', () => {
+    const [project] = buildLiveData(calme, aucuneSession, NOW).projects;
+    expect(project.status).toBe('neutre');
+    expect(project.statusLabel).toBe('Rien à signaler');
+  });
+
+  it('Projets : la liste s\'affiche au lieu d\'un écran vide', () => {
+    renderCalme('#/projets');
+    expect(screen.getByRole('heading', { name: 'waterline' })).toBeInTheDocument();
+    expect(screen.getByText('Rien à signaler')).toBeInTheDocument();
+  });
+
+  it('Projet : la page d\'un projet calme s\'affiche', () => {
+    renderCalme('#/projets/waterline');
+    expect(screen.getByRole('heading', { name: 'waterline' })).toBeInTheDocument();
+    expect(screen.getByText('Rien à signaler')).toBeInTheDocument();
+  });
+});

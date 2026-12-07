@@ -164,11 +164,13 @@ export function buildLiveData(
     }
     const blocked = p.error || own.some((s) => s.disconnected || s.status === 'bloque') || prs.some((pr) => pr.status === 'bloque');
     const attention = own.some((s) => s.waitingFor) || prs.some((pr) => (pr.status === 'ok' || pr.status === 'attention') && !handledIds.has(`pr-${p.id}-${pr.number}`));
+    const status: Status = blocked ? 'bloque' : attention ? 'attention' : 'neutre';
     return {
       id: p.id,
       name: p.name,
-      status: blocked ? 'bloque' : attention ? 'attention' : 'neutre',
-      statusLabel: p.error ? 'Illisible' : undefined,
+      status,
+      /* Une pastille neutre exige un libellé (StatusPill) : sans lui, l'écran entier plante. */
+      statusLabel: p.error ? 'Illisible' : status === 'neutre' ? 'Rien à signaler' : undefined,
       line: projectLine(own, prs, p.issues.length, p.error),
       costToday: 0,
       costCap: 0,
