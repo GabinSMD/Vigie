@@ -117,6 +117,14 @@ function fromDeliverable(d: SnapshotDeliverable, s: SnapshotSession, askedAt: st
   };
 }
 
+/** Libellé par défaut d'une session dont l'instantané n'en donne pas. */
+const sessionStatusLabel: Record<Status, string> = {
+  ok: 'Terminée',
+  attention: 'Attention',
+  bloque: 'Bloquée',
+  neutre: 'En cours',
+};
+
 /**
  * Transforme les réponses du Worker en données d'écran. Fonction pure : `now` sert aux « il y a … ».
  * `decisions` vient de `GET /api/decisions`, qui contient déjà les questions de l'instantané ;
@@ -136,7 +144,8 @@ export function buildLiveData(
     ref: s.ref,
     title: s.title,
     status: s.status,
-    statusLabel: s.statusLabel,
+    /* L'instantané n'est pas validé : un libellé vide ou absent reçoit celui de l'état. */
+    statusLabel: s.statusLabel?.trim() || sessionStatusLabel[s.status] || sessionStatusLabel.neutre,
     line: s.line,
     summary: s.summary,
     waitingFor: s.waitingFor,

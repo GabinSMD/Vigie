@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { TabBar } from './components/TabBar';
 import { Toast } from './components/Toast';
 import { DataProvider, useData } from './data/source';
@@ -54,7 +55,9 @@ export function Shell() {
         Aller au contenu
       </a>
       <main id="contenu" ref={mainRef} className="main" tabIndex={-1}>
-        <AppRoutes />
+        <ErrorBoundary resetKey={pathname}>
+          <AppRoutes />
+        </ErrorBoundary>
       </main>
       <TabBar todoCount={pendingItems(state, actionItems).length} />
       <Toast />

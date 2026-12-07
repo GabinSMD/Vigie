@@ -23,8 +23,11 @@ describe('StatusPill', () => {
     expect(container.querySelector('svg')).toBeNull();
   });
 
-  it('refuse une pastille neutre sans mot', () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {});
-    expect(() => render(<StatusPill status="neutre" />)).toThrow();
+  it.each([undefined, ''])('pastille neutre sans mot (%j) : avertit et affiche un libellé de repli', (label) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    render(<StatusPill status="neutre" label={label} />);
+    expect(screen.getByText('État inconnu')).toBeInTheDocument();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('libellé'));
+    warn.mockRestore();
   });
 });
