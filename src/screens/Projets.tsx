@@ -24,14 +24,14 @@ export function Projets() {
           </p>
         </div>
       </header>
-      <div className="body">
+      <div className="body cols">
         {error && (
           <div className="banner blk" role="alert">
             <span>Lecture impossible : {error}</span>
           </div>
         )}
         {!live && (
-          <section className="card" aria-label="Coût du jour, tous projets">
+          <section className="card span" aria-label="Coût du jour, tous projets">
             <CostGauge label="Coût du jour, tous projets" cost={totalCostToday()} cap={costCap} threshold={threshold} />
             <p className="det">Le premier plafond atteint met les sessions en pause.</p>
           </section>

@@ -10,12 +10,13 @@ export const mockData: DataSet = {
   sessions,
   pullRequests,
   actionItems,
+  handledPrs: [],
   snapshotAt: null,
   loading: false,
   error: null,
 };
 
-const emptyLive: DataSet = { ...mockData, mode: 'live', projects: [], sessions: [], pullRequests: [], actionItems: [] };
+const emptyLive: DataSet = { ...mockData, mode: 'live', projects: [], sessions: [], pullRequests: [], actionItems: [], handledPrs: [] };
 
 const DataContext = createContext<DataSet>(mockData);
 

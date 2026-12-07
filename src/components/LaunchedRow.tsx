@@ -24,7 +24,7 @@ export function LaunchedRow({ session, showProject = true }: { session: Launched
 export function LaunchedList({ sessions, showProject }: { sessions: Launched[]; showProject?: boolean }) {
   if (sessions.length === 0) return null;
   return (
-    <section aria-label="Sessions lancées" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+    <section aria-label="Sessions lancées" className="sec">
       {sessions.map((s, index) => (
         <LaunchedRow key={`${sessions.length - index}`} session={s} showProject={showProject} />
       ))}
