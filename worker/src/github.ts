@@ -1,4 +1,4 @@
-/** Accès GitHub en lecture seule : JWT d'App, jeton d'installation par compte, appels REST. */
+/** Accès GitHub en lecture seule : JWT d'App, jeton d'installation par compte, appels REST et requêtes GraphQL. */
 
 export interface GithubEnv {
   GITHUB_APP_ID: string;
@@ -102,4 +102,45 @@ export class GithubClient {
     if (!response.ok) throw new Error(`github_${response.status}`);
     return (await response.json()) as T;
   }
+
+  /**
+   * Requête GraphQL en lecture seule (jamais de `mutation`) : une seule sous-requête du Worker, quel
+   * que soit le nombre de PR lues. Une erreur GraphQL fait échouer l'appel, avec un code stable.
+   */
+  async graphql<T>(owner: string, query: string, variables: Record<string, unknown>): Promise<T> {
+    if (!/^\s*query\b/.test(query)) throw new Error('github_graphql_not_query');
+    const token = await this.token(owner);
+    const response = await this.doFetch(`${API}/graphql`, {
+      method: 'POST',
+      headers: { ...this.headers(token), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, variables }),
+    });
+    if (!response.ok) throw new Error(`github_${response.status}`);
+    const data = (await response.json()) as { data?: T | null; errors?: { type?: string; message?: string }[] };
+    if (data.errors?.length) throw new GraphqlError(data.errors);
+    if (!data.data) throw new Error('github_graphql');
+    return data.data;
+  }
+}
+
+const GRAPHQL_CODES: Record<string, string> = { NOT_FOUND: 'github_404', FORBIDDEN: 'github_403', RATE_LIMITED: 'github_429' };
+
+/** Erreurs GraphQL : `message` est un code stable, `detail` (pour le journal seulement) reprend GitHub. */
+export class GraphqlError extends Error {
+  readonly detail: string;
+  constructor(errors: { type?: string; message?: string }[]) {
+    super(GRAPHQL_CODES[errors[0]?.type ?? ''] ?? 'github_graphql');
+    this.detail = errors.map((e) => `${e.type ?? '?'}: ${e.message ?? ''}`).join(' ; ').slice(0, 300);
+  }
+}
+
+/**
+ * Code d'erreur montrable : `github_<nnn>` et consorts passent tels quels ; tout autre message (par
+ * exemple celui de Cloudflare sur le nombre de sous-requêtes, avec son adresse de doc) devient
+ * `github_unavailable`. Le détail ne sort que dans le journal du Worker.
+ */
+export function errorCode(error: unknown): { code: string; detail: string } {
+  const message = error instanceof Error ? error.message : String(error);
+  const detail = error instanceof GraphqlError ? `${message} (${error.detail})` : message;
+  return { code: /^github_[a-z0-9_]{1,40}$/.test(message) ? message : 'github_unavailable', detail: detail.slice(0, 300) };
 }

@@ -270,7 +270,7 @@ export async function handle(request: Request, env: Env, deps: Deps = defaults()
   if (pathname === '/api/projets') {
     try {
       const gh = new GithubClient(env, deps.fetch, () => deps.now().getTime());
-      const body: ProjetsResponse = await readProjects(gh, deps.projets, deps.now());
+      const body: ProjetsResponse = await readProjects(gh, deps.projets, deps.now(), deps.log);
       return json(body);
     } catch {
       return json({ error: 'github_unavailable' }, 502);

@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { handle, route, type Deps, type Env } from './index';
+import { handle, route, type Env } from './index';
 import { createAppJwt } from './github';
+import { fakeGithub as fake, writes } from './test/github';
 
 let pem = '';
 
@@ -28,44 +29,31 @@ const makeEnv = (snapshot: string | null = null): Env => ({
   VIGIE_SNAPSHOT: kv(snapshot),
 });
 
-const ok = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+const vigiePull = (number: number, title: string, draft: boolean, sha: string) => ({
+  number,
+  title,
+  draft,
+  html_url: `https://github.com/GabinSMD/Vigie/pull/${number}`,
+  base: { ref: 'main' },
+  head: { sha },
+});
 
-/** GitHub simulé : jamais de réseau. Garde la liste des appels pour vérifier la lecture seule. */
-function fakeGithub() {
-  const calls: { url: string; method: string; auth: string | null }[] = [];
-  const fetch: Deps['fetch'] = async (input, init) => {
-    const headers = new Headers(init?.headers);
-    calls.push({ url: input, method: init?.method ?? 'GET', auth: headers.get('Authorization') });
-    const path = input.replace('https://api.github.com', '');
-    if (path.startsWith('/app/installations/')) {
-      return ok({ token: 'ghs_FAKE', expires_at: '2026-11-24T15:00:00Z' });
-    }
-    if (path === '/repos/GabinSMD/Vigie') return ok({ default_branch: 'main', html_url: 'https://github.com/GabinSMD/Vigie' });
-    if (path.startsWith('/repos/GabinSMD/Vigie/pulls')) {
-      return ok([
-        { number: 12, title: 'Prête', draft: false, html_url: 'https://github.com/GabinSMD/Vigie/pull/12', base: { ref: 'main' }, head: { sha: 'aaa' } },
-        { number: 13, title: 'Brouillon', draft: true, html_url: 'https://github.com/GabinSMD/Vigie/pull/13', base: { ref: 'main' }, head: { sha: 'bbb' } },
-        { number: 14, title: 'Casse', draft: false, html_url: 'https://github.com/GabinSMD/Vigie/pull/14', base: { ref: 'main' }, head: { sha: 'ccc' } },
-      ]);
-    }
-    if (path.includes('/commits/aaa/check-runs')) return ok({ check_runs: [{ name: 'Tests', status: 'completed', conclusion: 'success' }] });
-    if (path.includes('/commits/bbb/check-runs')) return ok({ check_runs: [{ name: 'Tests', status: 'in_progress', conclusion: null }] });
-    if (path.includes('/commits/ccc/check-runs'))
-      return ok({
-        check_runs: [
+/** Vigie lisible ; ecole-saas absent du faux GitHub (le dépôt est introuvable). */
+const fakeGithub = () =>
+  fake({
+    'GabinSMD/Vigie': {
+      pulls: [vigiePull(12, 'Prête', false, 'aaa'), vigiePull(13, 'Brouillon', true, 'bbb'), vigiePull(14, 'Casse', false, 'ccc')],
+      checks: {
+        aaa: [{ name: 'Tests', status: 'completed', conclusion: 'success' }],
+        bbb: [{ name: 'Tests', status: 'in_progress', conclusion: null }],
+        ccc: [
           { name: 'Tests', status: 'completed', conclusion: 'success' },
           { name: 'Build', status: 'completed', conclusion: 'failure' },
         ],
-      });
-    if (path.startsWith('/repos/GabinSMD/Vigie/issues'))
-      return ok([
-        { number: 5, title: 'Une issue', html_url: 'https://github.com/GabinSMD/Vigie/issues/5' },
-        { number: 12, title: 'La PR vue comme issue', html_url: 'x', pull_request: {} },
-      ]);
-    return new Response('{}', { status: 404 });
-  };
-  return { fetch, calls };
-}
+      },
+      issues: [{ number: 5, title: 'Une issue', html_url: 'https://github.com/GabinSMD/Vigie/issues/5' }],
+    },
+  });
 
 const projets = [
   { id: 'vigie', owner: 'GabinSMD', repo: 'Vigie', nom: 'Vigie' },
@@ -106,8 +94,7 @@ describe('GET /api/projets', () => {
     const text = await response.text();
     expect(text).not.toContain('ghs_FAKE');
     expect(text).not.toContain('PRIVATE KEY');
-    const writes = gh.calls.filter((c) => c.method !== 'GET' && !c.url.includes('/access_tokens'));
-    expect(writes).toEqual([]);
+    expect(writes(gh.calls)).toEqual([]);
     const tokenCalls = gh.calls.filter((c) => c.url.includes('/access_tokens'));
     // Les projets sont lus en parallèle : l'ordre des demandes de jeton n'est pas garanti.
     expect(tokenCalls.map((c) => c.url).sort()).toEqual([
@@ -125,6 +112,70 @@ describe('GET /api/projets', () => {
     const text = await response.text();
     expect(text).not.toContain('pas-une-clé');
     expect(JSON.parse(text).projects.every((p: { error?: string }) => p.error)).toBe(true);
+  });
+});
+
+describe('GET /api/projets : nombre de sous-requêtes', () => {
+  // Offre gratuite de Cloudflare Workers : 50 sous-requêtes par appel. Une lecture par PR ouverte
+  // a fait tomber l'écran le 2026-12-07 (29 PR ouvertes). Le total ne dépend plus du nombre de PR.
+  const comptes = ['GabinSMD', 'SIMOND-ANCE-BROS', 'DentiSync'];
+  const huit = Array.from({ length: 8 }, (_, i) => ({ id: `p${i}`, owner: comptes[i % 3]!, repo: `r${i}`, nom: `Projet ${i}` }));
+  // La clé de l'App n'existe qu'après `beforeAll` : l'environnement se construit dans le test.
+  const env = () => ({ ...makeEnv(), GITHUB_INSTALLATIONS: JSON.stringify({ GabinSMD: 1, 'SIMOND-ANCE-BROS': 2, DentiSync: 3 }) });
+  const repos = Object.fromEntries(
+    huit.map((p) => [
+      `${p.owner}/${p.repo}`,
+      {
+        pulls: Array.from({ length: 30 }, (_, n) => ({ number: n + 1, title: `PR ${n + 1}`, draft: false, html_url: 'x', base: { ref: 'main' }, head: { sha: `${p.id}-${n}` } })),
+        checks: Object.fromEntries(Array.from({ length: 30 }, (_, n) => [`${p.id}-${n}`, [{ name: 'Tests', status: 'completed', conclusion: 'success' }]])),
+        issues: Array.from({ length: 50 }, (_, n) => ({ number: 100 + n, title: `Issue ${n}`, html_url: 'y' })),
+      },
+    ]),
+  );
+
+  it('8 projets et 30 PR ouvertes chacun : un jeton par compte et une lecture par projet, rien par PR', async () => {
+    const gh = fake(repos);
+    const response = await handle(get('/api/projets'), env(), { fetch: gh.fetch, projets: huit, now: () => NOW });
+    const body = (await response.json()) as import('../../src/data/api').ProjetsResponse;
+    expect(body.projects.map((p) => p.error)).toEqual(huit.map(() => undefined));
+    expect(body.projects.every((p) => !p.error && p.pullRequests.length === 30 && p.pullRequests.every((pr) => pr.ci === 'success'))).toBe(true);
+    // Plafond fixe : 3 jetons + 8 lectures = 11, loin des 50 de Cloudflare.
+    expect(gh.calls.length).toBeLessThanOrEqual(11);
+  });
+});
+
+describe('GET /api/projets : un dépôt en échec', () => {
+  const vigie = { id: 'vigie', owner: 'GabinSMD', repo: 'Vigie', nom: 'Vigie' };
+  const ecole = { id: 'ecole-saas', owner: 'SIMOND-ANCE-BROS', repo: 'ecole-saas', nom: 'ecole-saas' };
+  const run = async (ecoleRepo: import('./test/github').FakeRepo) => {
+    const gh = fake({ 'GabinSMD/Vigie': { pulls: [vigiePull(12, 'Prête', false, 'aaa')] }, 'SIMOND-ANCE-BROS/ecole-saas': ecoleRepo });
+    const logs: string[] = [];
+    const response = await handle(get('/api/projets'), makeEnv(), { fetch: gh.fetch, projets: [vigie, ecole], now: () => NOW, log: (l) => logs.push(l) });
+    const text = await response.text();
+    const body = JSON.parse(text) as import('../../src/data/api').ProjetsResponse;
+    return { response, text, logs, vigie: body.projects[0]!, ecole: body.projects[1]! };
+  };
+
+  it("n'empêche pas les autres : listes vides et code court", async () => {
+    const r = await run({ fail: true });
+    expect(r.response.status).toBe(200);
+    expect(r.vigie.error).toBeUndefined();
+    expect(r.vigie.pullRequests.map((p) => p.number)).toEqual([12]);
+    expect(r.ecole).toMatchObject({ error: 'github_500', defaultBranch: null, pullRequests: [], issues: [] });
+  });
+
+  it('erreur GraphQL : code stable (github_404, github_403)', async () => {
+    expect((await run({ graphqlError: 'NOT_FOUND' })).ecole.error).toBe('github_404');
+    expect((await run({ graphqlError: 'FORBIDDEN' })).ecole.error).toBe('github_403');
+  });
+
+  it("le message brut de Cloudflare ne sort pas : code court à l'écran, détail au journal", async () => {
+    const raw = 'Too many subrequests by single Worker invocation. To configure this limit, refer to https://developers.cloudflare.com/workers/wrangler/configuration/#limits';
+    const r = await run({ throws: raw });
+    expect(r.ecole.error).toBe('github_unavailable');
+    expect(r.text).not.toContain('Too many subrequests');
+    expect(r.text).not.toContain('cloudflare.com');
+    expect(r.logs).toEqual([`projets: ecole-saas : lecture GitHub impossible : ${raw}`.slice(0, 'projets: ecole-saas : lecture GitHub impossible : '.length + 300)]);
   });
 });
 

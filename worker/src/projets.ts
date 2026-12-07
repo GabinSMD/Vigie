@@ -1,5 +1,5 @@
 import type { ApiCheck, ApiIssue, ApiProject, ApiPullRequest, CiState, ProjetsResponse } from '../../src/data/api';
-import type { GithubClient } from './github';
+import { errorCode, type GithubClient } from './github';
 
 export interface ProjetConfig {
   id: string;
@@ -8,26 +8,61 @@ export interface ProjetConfig {
   nom: string;
 }
 
-interface GhRepo {
-  default_branch: string;
-  html_url: string;
+/** Check-runs d'un commit, tels que GraphQL les rend (états en majuscules). */
+export interface GqlCommitChecks {
+  checkSuites: { nodes: ({ checkRuns: { nodes: ({ name: string; status: string; conclusion: string | null } | null)[] } | null } | null)[] } | null;
 }
-interface GhPull {
-  number: number;
-  title: string;
-  draft: boolean;
-  html_url: string;
-  base: { ref: string };
-  head: { sha: string };
+
+/**
+ * Derniers check-runs de chaque suite du commit (comme le REST `commits/{sha}/check-runs`, qui ne rend
+ * que le dernier passage de chaque check). Passe par les check suites et non par `statusCheckRollup` :
+ * il suffit du droit « Checks : lecture » de l'App, sans « Commit statuses ».
+ */
+export const CHECKS_FRAGMENT = `
+fragment CommitChecks on Commit {
+  checkSuites(first: 20) {
+    nodes { checkRuns(first: 50, filterBy: { checkType: LATEST }) { nodes { name status conclusion } } }
+  }
+}`;
+
+/** Check-runs d'un commit lu en GraphQL, dans la forme de l'API Vigie. */
+export function commitChecks(commit: GqlCommitChecks | null | undefined): ApiCheck[] {
+  const runs = (commit?.checkSuites?.nodes ?? []).flatMap((suite) => suite?.checkRuns?.nodes ?? []);
+  return runs.flatMap((r) =>
+    r ? [{ name: r.name, state: checkState({ status: r.status.toLowerCase(), conclusion: r.conclusion?.toLowerCase() ?? null }) }] : [],
+  );
 }
-interface GhCheckRuns {
-  check_runs: { name: string; status: string; conclusion: string | null }[];
+
+const PROJECT_QUERY = `query Projet($owner: String!, $repo: String!) {
+  repository(owner: $owner, name: $repo) {
+    url
+    defaultBranchRef { name }
+    pullRequests(states: OPEN, first: 30, orderBy: { field: CREATED_AT, direction: DESC }) {
+      nodes { number title isDraft url baseRefName headCommit: commits(last: 1) { nodes { commit { ...CommitChecks } } } }
+    }
+    issues(states: OPEN, first: 50, orderBy: { field: CREATED_AT, direction: DESC }) {
+      nodes { number title url }
+    }
+  }
 }
-interface GhIssue {
-  number: number;
-  title: string;
-  html_url: string;
-  pull_request?: unknown;
+${CHECKS_FRAGMENT}`;
+
+interface GqlProject {
+  repository: {
+    url: string;
+    defaultBranchRef: { name: string } | null;
+    pullRequests: {
+      nodes: ({
+        number: number;
+        title: string;
+        isDraft: boolean;
+        url: string;
+        baseRefName: string;
+        headCommit: { nodes: ({ commit: GqlCommitChecks } | null)[] };
+      } | null)[];
+    };
+    issues: { nodes: ({ number: number; title: string; url: string } | null)[] };
+  } | null;
 }
 
 const OK = new Set(['success', 'neutral', 'skipped']);
@@ -46,41 +81,42 @@ export function overallCi(checks: ApiCheck[]): CiState {
   return 'success';
 }
 
+/** Une seule lecture GitHub par projet, quel que soit le nombre de PR ouvertes (limite de sous-requêtes du Worker). */
 async function readProject(gh: GithubClient, p: ProjetConfig): Promise<ApiProject> {
-  const base = `/repos/${p.owner}/${p.repo}`;
-  const [repo, pulls, issues] = await Promise.all([
-    gh.get<GhRepo>(p.owner, base),
-    gh.get<GhPull[]>(p.owner, `${base}/pulls?state=open&per_page=30`),
-    gh.get<GhIssue[]>(p.owner, `${base}/issues?state=open&per_page=50`),
-  ]);
-  const pullRequests: ApiPullRequest[] = await Promise.all(
-    pulls.map(async (pr) => {
-      const runs = await gh.get<GhCheckRuns>(p.owner, `${base}/commits/${pr.head.sha}/check-runs?per_page=50`);
-      const checks: ApiCheck[] = runs.check_runs.map((r) => ({ name: r.name, state: checkState(r) }));
-      return { number: pr.number, title: pr.title, draft: pr.draft, url: pr.html_url, baseRef: pr.base.ref, ci: overallCi(checks), checks };
-    }),
-  );
-  const apiIssues: ApiIssue[] = issues
-    .filter((i) => !i.pull_request)
-    .map((i) => ({ number: i.number, title: i.title, url: i.html_url }));
+  const { repository: repo } = await gh.graphql<GqlProject>(p.owner, PROJECT_QUERY, { owner: p.owner, repo: p.repo });
+  if (!repo) throw new Error('github_404');
+  const pullRequests: ApiPullRequest[] = repo.pullRequests.nodes.flatMap((pr) => {
+    if (!pr) return [];
+    const checks = commitChecks(pr.headCommit.nodes[0]?.commit);
+    return [{ number: pr.number, title: pr.title, draft: pr.isDraft, url: pr.url, baseRef: pr.baseRefName, ci: overallCi(checks), checks }];
+  });
+  const issues: ApiIssue[] = repo.issues.nodes.flatMap((i) => (i ? [{ number: i.number, title: i.title, url: i.url }] : []));
   return {
     id: p.id,
     owner: p.owner,
     repo: p.repo,
     name: p.nom,
-    url: repo.html_url,
-    defaultBranch: repo.default_branch,
+    url: repo.url,
+    defaultBranch: repo.defaultBranchRef?.name ?? null,
     pullRequests,
-    issues: apiIssues,
+    issues,
   };
 }
 
 /** Un dépôt en échec n'empêche pas les autres : il revient avec `error` et des listes vides. */
-export async function readProjects(gh: GithubClient, config: ProjetConfig[], now: Date): Promise<ProjetsResponse> {
+export async function readProjects(
+  gh: GithubClient,
+  config: ProjetConfig[],
+  now: Date,
+  log: (line: string) => void = () => {},
+): Promise<ProjetsResponse> {
   const projects = await Promise.all(
     config.map((p) =>
-      readProject(gh, p).catch(
-        (error: unknown): ApiProject => ({
+      readProject(gh, p).catch((error: unknown): ApiProject => {
+        // L'écran reçoit un code court ; le message brut (Cloudflare, GitHub) ne va qu'au journal.
+        const { code, detail } = errorCode(error);
+        log(`projets: ${p.id} : lecture GitHub impossible : ${detail}`);
+        return {
           id: p.id,
           owner: p.owner,
           repo: p.repo,
@@ -89,9 +125,9 @@ export async function readProjects(gh: GithubClient, config: ProjetConfig[], now
           defaultBranch: null,
           pullRequests: [],
           issues: [],
-          error: error instanceof Error ? error.message : 'erreur inconnue',
-        }),
-      ),
+          error: code,
+        };
+      }),
     ),
   );
   return { generatedAt: now.toISOString(), projects };
