@@ -1,4 +1,4 @@
-# Relais des ordres : tes réponses en une minute
+# Relais des ordres : tes réponses et tes consignes en une minute
 
 Statut : **script livré, pas encore installé sur penny**. Refs #38.
 
@@ -13,7 +13,7 @@ Ce qui ne change pas : l'état des sessions affiché dans Vigie vient toujours d
 ## Ce qu'il fait à chaque passage
 
 1. `GET /api/ordres?status=en_attente` (mêmes identifiants que le pilote, [`api-ordres.md`](./api-ordres.md) § 2).
-2. Il ne retient que les ordres `repondre` dont la cible est une **session**. Les cibles `issue`, `pr` et `dependabot` restent `en_attente` pour le pilote.
+2. Il ne retient que les ordres `repondre` et `consigne` dont la cible est une **session**. Les cibles `issue`, `pr` et `dependabot` restent `en_attente` pour le pilote. Une consigne doit viser la même session dans `sessionId` et dans `target`.
 3. Pour chacun : `PATCH {status: "pris"}`. Sur 409 (expiré, voir D10 dans [`api-ordres.md`](./api-ordres.md) § 5 ; remplacé ; ou déjà pris par le pilote), il passe au suivant.
 4. Il repasse `looksLikeSecret` sur le texte. S'il ressemble à un secret : `refuse`, « Ressemble à un secret », rien n'est envoyé.
 5. Il envoie le gabarit fixe du § 4.4 de la [spécification](./specs/en-attente-de-reponse.md) sur l'entrée standard de la CLI. Le texte n'est jamais un argument de commande, et une suite de tirets ne peut pas fermer le bloc.
@@ -28,6 +28,23 @@ Ce qui ne change pas : l'état des sessions affiché dans Vigie vient toujours d
 | Autre panne d'envoi (réseau, CLI déconnectée) | `refuse`, « Le relais de penny n'a pas pu l'envoyer : réponds à nouveau » |
 
 Une réponse n'est jamais perdue en silence : une carte « Refusée » garde ton choix pour que tu le renvoies.
+
+### Consignes (#94)
+
+Après le `PATCH {status: "pris"}` :
+
+1. Il revérifie le texte comme le Worker (`src/data/consigne.ts`) : vide, plus de 1000 caractères, caractère de contrôle, secret, e-mail ou téléphone → `refuse`, rien n'est envoyé.
+2. Il envoie sur l'entrée standard de la CLI **exactement** `Consigne de Gabin envoyée depuis Vigie : ` suivi du texte. Rien n'est reformulé ni ajouté.
+3. Il note le résultat :
+
+| Ce qui se passe | Résultat écrit |
+| --- | --- |
+| La session a reçu le message | `fait`, « Transmis à la session » |
+| Session archivée ou introuvable | `refuse`, « Session archivée ou introuvable » (jamais de commentaire sur une issue) |
+| Texte refusé à la seconde vérification | `refuse`, « Consigne refusée par le relais : texte vide, trop long, invisible ou sensible » |
+| Autre panne d'envoi | `refuse`, « Le relais de penny n'a pas pu l'envoyer : renvoie-la » |
+
+Le relais ne lit pas les tags des sessions : il s'appuie sur le Worker, qui n'accepte une consigne que pour une session de l'instantané du pilote (donc suivie par lui), et sur la CLI, qui refuse une session archivée. Le pilote, lui, vérifie en plus le tag `pilote` ou le suivi dans son état ([`api-ordres.md`](./api-ordres.md) § 7).
 
 Si la CLI `claude` est introuvable, le relais s'arrête **avant** de prendre quoi que ce soit : les ordres attendent le pilote.
 
@@ -113,6 +130,8 @@ Un service `oneshot` ne se lance pas deux fois à la fois : un passage long reta
 ### 4. Vérifier
 
 Réponds à une décision dans Vigie : dans la minute, le journal montre `ord_… : transmis à la session`, la carte passe à « Répondu », et le message `[Vigie] Réponse de Gabin…` apparaît dans la session.
+
+Envoie une consigne depuis la fiche d'une session en cours : dans la minute, le journal montre `ord_… : consigne transmise à la session`, la fiche affiche « Transmise », et le message `Consigne de Gabin envoyée depuis Vigie : …` apparaît dans la session.
 
 ## Arrêter
 

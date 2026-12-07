@@ -110,7 +110,28 @@ Chaque étape fait l'objet d'une issue et d'une PR séparées.
 | D7 | Coûts | Masqués en V1 | Validé |
 | D8 | Projets suivis au départ | `SIMOND-ANCE-BROS/ecole-saas`, `SIMOND-ANCE-BROS/FFD-Connect`, `GabinSMD/treizero`, `GabinSMD/StreamBox`, `GabinSMD/Vigie`, `GabinSMD/souhaits`, `GabinSMD/waterline`, `DentiSync/dentisync` | Validé |
 | D9 | Nom de domaine | Sous-domaine `vigie.` d'un domaine perso géré chez Cloudflare (domaine exact à préciser au déploiement) | Validé |
+| D16 | Consigne libre depuis Vigie (#94, lot 4 de #20) | Ordre `consigne` seul branché ; relancer, lancer, fusionner et régler restent pour plus tard. Ce qu'elle peut et ne peut pas faire : [§ 9](#9-ce-que-la-consigne-peut-et-ne-peut-pas-faire-d16) | Validé le 07/12/2026 |
 
 Conséquence de D8 : les dépôts sont répartis sur trois comptes GitHub (`GabinSMD`, `SIMOND-ANCE-BROS`, `DentiSync`). La GitHub App « Vigie » devra être installée sur chacun, limitée aux dépôts listés ; le Worker garde un identifiant d'installation par compte.
 
 Les deux hypothèses « à vérifier » l'ont été le 24/11/2026 (§ 2 et § 6) : aucune ne change l'architecture. Le champ `cost_usd` de `get_session`, seule inconnue restante, a été observé le 27/11/2026 (§ 6).
+
+## 9. Ce que la consigne peut et ne peut pas faire (D16)
+
+Décidé le 07/12/2026 (issue #94). Une consigne est un texte libre que tu envoies depuis la fiche d'une session.
+
+**Elle peut :**
+
+- partir vers une session **présente dans l'instantané courant**, du même projet, ni terminée ni déconnectée (le Worker la cherche dans l'instantané ; la cible n'est jamais prise dans la requête) ;
+- contenir 1000 caractères au plus, sur plusieurs lignes ;
+- arriver à la session telle quelle, précédée de la phrase fixe « Consigne de Gabin envoyée depuis Vigie : », par le relais de penny (dans la minute) ou par le pilote (à son passage suivant) ;
+- être suivie sur la fiche : envoyée, en cours de transmission, transmise, refusée (avec la raison) ou expirée. Le journal D1 garde qui, quand et chaque changement d'état.
+
+**Elle ne peut pas :**
+
+- viser une session absente de l'instantané, d'un autre projet, terminée ou déconnectée (404 ou 422, rien n'est créé) ;
+- contenir un secret, une adresse e-mail, un numéro de téléphone ou un caractère de contrôle (422, rien n'est créé ni journalisé) ; le relais et le pilote refont la vérification avant l'envoi ;
+- être rejouée : une consigne `fait` ne repasse jamais à `pris` ; la même consigne pour la même session moins d'une minute après la précédente est refusée (409) ; une consigne expirée (D10) n'est jamais transmise ;
+- être exécutée ou interprétée par le pilote : il la transmet, il n'en fait rien d'autre. Elle n'est jamais un argument de commande (elle passe sur l'entrée standard) et n'est jamais écrite dans le journal du relais, du pilote ni dans `journal` ;
+- changer les droits d'une session : la session qui la reçoit garde les siens. Elle ne peut toujours pas fusionner (règle du harness), et une consigne ne contourne pas la barrière de revue : « fusionne » reste refusé comme si tu l'avais tapé dans la session ;
+- relancer une session, en lancer une, fusionner une PR ou changer un réglage : ces actions restent « Bientôt ».

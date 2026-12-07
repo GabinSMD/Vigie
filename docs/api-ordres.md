@@ -1,6 +1,6 @@
 # API des ordres (`/api/ordres`)
 
-Statut : **livrée avec le lot 4 de #22** (issue #36). Référence : [`specs/en-attente-de-reponse.md`](./specs/en-attente-de-reponse.md) § 4.
+Statut : **livrée avec le lot 4 de #22** (issue #36) ; type `consigne` ajouté par #94 (décision D16 de la [note de conception](./conception-donnees-reelles.md#9-ce-que-la-consigne-peut-et-ne-peut-pas-faire-d16)). Référence : [`specs/en-attente-de-reponse.md`](./specs/en-attente-de-reponse.md) § 4.
 Ce document décrit ce que le Worker expose. L'exécution par le pilote (§ 4.4 : `send_message`, gabarit fixe, repli sur l'issue) se code dans le dépôt du pilote, pas dans Vigie.
 
 ## 1. Vue d'ensemble
@@ -12,18 +12,19 @@ App (toi, connexion Access)          Worker Vigie (D1 : ordres + journal)       
                                       PATCH /api/ordres/:id {pris}       ◄───────────  avant de transmettre
                                       PATCH /api/ordres/:id {fait|refuse}◄───────────  après
   GET /api/decisions  ◄─────────────  chaque décision porte son dernier ordre (`answer`)
+  GET /api/consignes  ◄─────────────  consignes d'une session et leur état (fiche de la session)
 ```
 
-- Liste fermée de types : `repondre` seulement en V1. Tout autre type est refusé (422) par le Worker et doit être ignoré par le pilote.
+- Liste fermée de types : `repondre` (réponse à une décision) et `consigne` (texte libre pour une session, § 7). Tout autre type est refusé (422) par le Worker et doit être ignoré par le pilote.
 - Cycle de vie : `en_attente` → `pris` → `fait` | `refuse`. Un ordre `en_attente` non pris avant `expiresAt` devient `expire` (3 h, D10 : voir § 5). Un nouvel envoi de l'app remplace l'ordre encore `en_attente` (l'ancien passe à `refuse`, « Remplacée par une nouvelle réponse. ») ; après `pris`, l'app reçoit 409 « Déjà transmise ».
 - **Ordre abandonné** : un ordre `pris` sans `fait` ni `refuse` **2 h** après `takenAt` (le pilote s'est arrêté en route) est rendu `refuse`, avec la raison « Le pilote l'a prise sans la terminer : il peut encore la transmettre. Vérifie la session avant de répondre à nouveau. ». La carte propose alors « Répondre à nouveau » ; ce nouvel envoi écrit `refuse` sur l'ancien ordre, avec la raison « Le pilote l'a prise sans la terminer, puis une nouvelle réponse l'a remplacée. » (journal : `vigie`, `refuse`), et part normalement. Tant qu'aucune nouvelle réponse n'est arrivée, le pilote peut encore terminer l'ordre (`fait` ou `refuse`) ; après, son `PATCH` reçoit 409.
-- Chaque création, prise, fin ou refus est recopié dans la table `journal` (qui, quoi, quand, option, résultat). **Jamais le texte** de la réponse, et un texte refusé (secret, trop long…) n'est ni stocké ni journalisé.
+- Chaque création, prise, fin ou refus est recopié dans la table `journal` (qui, quoi, quand, option ou session, résultat). **Jamais le texte** de la réponse ou de la consigne, et un texte refusé (secret, trop long…) n'est ni stocké ni journalisé.
 
 ## 2. Authentification
 
 | Route | Qui | Exigé |
 | --- | --- | --- |
-| `POST /api/ordres` | toi, depuis l'app | JWT Access valide d'une **personne** dont l'`email` est exactement `ACCESS_ALLOWED_EMAIL` (secret Wrangler ; casse et espaces autour ignorés), sinon 403. Un jeton de service reçoit 403 : le pilote ne crée jamais d'ordre. |
+| `POST /api/ordres`, `GET /api/consignes` | toi, depuis l'app | JWT Access valide d'une **personne** dont l'`email` est exactement `ACCESS_ALLOWED_EMAIL` (secret Wrangler ; casse et espaces autour ignorés), sinon 403. Un jeton de service reçoit 403 : le pilote ne crée jamais d'ordre. |
 | `GET /api/ordres`, `PATCH /api/ordres/:id` | le pilote | JWT Access valide du **jeton de service** dont le `common_name` est exactement `ACCESS_PILOT_CLIENT_ID` (une connexion personnelle ou un autre jeton : 403), **et** `Authorization: Bearer <PILOT_TOKEN>`. |
 
 `POST` et `PATCH` sont aussi protégés contre les requêtes intersites (CSRF), avant toute lecture du corps : `Content-Type: application/json` obligatoire (sinon **415** ; un formulaire HTML ne peut pas l'envoyer sans requête préalable CORS, à laquelle le Worker ne répond pas), et **403** si `Sec-Fetch-Site` est présent et différent de `same-origin`, ou si `Origin` est présent et différent de l'origine de la requête. Le pilote envoie `Content-Type: application/json` sur ses `PATCH` ; un client hors navigateur n'envoie ni `Origin` ni `Sec-Fetch-Site`.
@@ -60,7 +61,7 @@ Toutes les réponses sont en JSON (`Cache-Control: no-store`). Une erreur a la f
 
 ### `POST /api/ordres` (app)
 
-Corps (`OrdreRequest`, `src/data/api.ts`) :
+Pour une consigne, voir § 7. Pour une réponse, corps (`RepondreRequest`, `src/data/api.ts`) :
 
 ```json
 { "type": "repondre", "projectId": "ffd-connect", "decisionId": "1039-critere-reprise", "optionId": "trois-verts", "text": "D'accord, mais on repasse au taux si ça rechute." }
@@ -125,6 +126,7 @@ Contrôles, dans l'ordre du § 4.2 :
 2. Pour chaque ordre, dans l'ordre : `PATCH {status: "pris"}`. Sur 409, passer au suivant (expiré entre-temps ou remplacé par une nouvelle réponse).
 3. Transmettre selon `target` (§ 4.4), puis `PATCH {status: "fait", result}` ou `{status: "refuse", reason}`, dans le même passage : au-delà de 2 h, l'ordre est rendu abandonné. Une réponse n'est jamais perdue en silence : en cas de doute, `refuse` avec la raison, la carte garde le choix pour que tu répondes de nouveau.
 4. Ignorer tout type inconnu (ne pas le prendre).
+5. Pour une `consigne` (§ 7) : la transmettre telle quelle, précédée de la phrase fixe, et seulement à une session non archivée, taguée `pilote` ou suivie dans son état ; sinon `refuse` avec une raison courte.
 
 Les réponses destinées à une session n'attendent pas ce passage si le relais tourne sur penny : il les transmet dans la minute, avec la même API. Voir [`relais-ordres.md`](./relais-ordres.md).
 
@@ -136,7 +138,68 @@ Les réponses destinées à une session n'attendent pas ce passage si le relais 
 
 Migrations dans `worker/migrations/` (appliquées par `npx wrangler d1 migrations apply vigie --remote`) :
 
-- `ordres` : une ligne par ordre ; index unique partiel « une seule réponse `en_attente` ou `pris` par décision ».
-- `journal` : `at`, `who` (ton adresse ou `pilote`), `action` (`creer`, `remplacer`, `prendre`, `fait`, `refuse`), `ordre_id`, `project_id`, `decision_id`, `option_id`, `result`.
+- `ordres` : une ligne par ordre ; index unique partiel « une seule réponse `en_attente` ou `pris` par décision » (les consignes n'y sont pas soumises). Depuis `0002_consignes.sql` : `type` vaut `repondre` ou `consigne` ; `decision_id`, `question`, `option_id` et `option_label` sont vides pour une consigne, `session_id` est rempli (et seulement pour elle) ; une contrainte `CHECK` refuse tout mélange.
+- `journal` : `at`, `who` (ton adresse, `pilote` ou `vigie`), `action` (`creer`, `remplacer`, `prendre`, `fait`, `refuse`), `ordre_id`, `project_id`, `decision_id` (vide pour une consigne), `option_id`, `result`, `session_id` (consigne).
+
+`0002_consignes.sql` recrée les deux tables (SQLite ne sait pas changer un `CHECK`) et recopie tout ce qui existe : à appliquer **avant** de déployer le Worker qui la lit.
 
 Lire le journal : `cd worker && npx wrangler d1 execute vigie --remote --command "SELECT * FROM journal ORDER BY seq DESC LIMIT 20"`.
+
+## 7. Consigne (`type: "consigne"`, #94)
+
+Un texte libre pour une session de l'instantané. Ce que la consigne peut et ne peut pas faire : décision D16 de la [note de conception](./conception-donnees-reelles.md#9-ce-que-la-consigne-peut-et-ne-peut-pas-faire-d16).
+
+### Dépôt : `POST /api/ordres`
+
+```json
+{ "type": "consigne", "projectId": "vigie", "sessionId": "session_01ABC", "text": "Pousse la branche, puis ouvre la PR en brouillon." }
+```
+
+Mêmes contrôles d'identité, de CSRF et d'adresse que pour `repondre` (§ 2). Puis, dans l'ordre :
+
+1. corps lisible : `projectId`, `sessionId` et `text` sont des chaînes (sinon 400) ;
+2. la session est dans **l'instantané courant**, avec le même `projectId` (sinon 404 `session_inconnue`, aussi quand l'instantané manque ou est illisible) ; elle n'est ni terminée (`statusLabel` « Terminée ») ni déconnectée (sinon 422 `session_terminee`) ;
+3. le texte, après unification des fins de ligne et retrait des espaces autour : non vide (422 `texte_manquant`), 1000 caractères au plus (422 `texte_trop_long`), sans caractère de contrôle ni d'inversion de sens d'écriture (tabulation et saut de ligne permis ; 422 `controle`), sans secret (422 `secret`), sans e-mail ni téléphone (422 `donnees_personnelles`). Règles dans `src/data/consigne.ts`, partagées avec l'app ;
+4. doublon : la même consigne (même texte) pour la même session moins d'une minute après la précédente est refusée (409 `consigne_en_double`). Le contrôle et l'écriture sont dans le même lot D1. Il n'y a pas de remplacement : plusieurs consignes différentes peuvent attendre ensemble ;
+5. écriture de l'ordre et du journal (`creer`, `session_id`, jamais le texte).
+
+Un refus ne crée rien et n'écrit rien au journal. Réponse **201** :
+
+```json
+{
+  "ordre": {
+    "id": "ord_01KB0S5Y8RQ4M2X7HZ9C3TNVAE",
+    "type": "consigne",
+    "createdAt": "2026-12-07T13:05:00.000Z",
+    "expiresAt": "2026-12-07T16:05:00.000Z",
+    "by": "gabin",
+    "projectId": "vigie",
+    "sessionId": "session_01ABC",
+    "target": { "kind": "session", "id": "session_01ABC" },
+    "text": "Pousse la branche, puis ouvre la PR en brouillon.",
+    "status": "en_attente"
+  }
+}
+```
+
+Expiration (§ 5, D10), statuts, `PATCH` du pilote et ordre abandonné : exactement comme `repondre`. Une consigne `fait` ne peut plus passer à `pris` (409) : elle n'est jamais rejouée.
+
+### Transmission (relais ou pilote)
+
+`GET /api/ordres` rend les consignes avec les réponses. Le relais de penny les transmet dans la minute ([`relais-ordres.md`](./relais-ordres.md)) ; sinon le pilote, à son passage. Dans les deux cas :
+
+- le message envoyé à la session est **exactement** `Consigne de Gabin envoyée depuis Vigie : ` suivi du texte, sans rien reformuler ni ajouter (`CONSIGNE_PREFIX`) ;
+- le texte passe sur l'entrée standard, jamais en argument de commande, et n'est jamais journalisé ;
+- le texte est revérifié avant l'envoi (mêmes règles qu'au dépôt) ; s'il ne passe pas : `refuse` ;
+- le pilote ne l'exécute pas et ne l'interprète pas. Il ne la transmet qu'à une session **non archivée**, **taguée `pilote` ou suivie dans son état** ; sinon `refuse` avec une raison courte (« Session archivée ou introuvable », « Session non suivie par le pilote ») ;
+- pas de repli : une consigne pour une session fermée n'est jamais postée sur une issue.
+
+### Suivi : `GET /api/consignes?sessionId=<id>` (app)
+
+Toi seulement (identité Access d'une personne, adresse `ACCESS_ALLOWED_EMAIL` ; jeton de service : 403). Rend les 20 dernières consignes de la session, de la plus récente à la plus ancienne, avec leur statut tel que le voit l'app (un `en_attente` dépassé est `expire`, avec la raison « Le pilote ne l'a pas prise à temps. »).
+
+```json
+{ "generatedAt": "…", "consignes": [{ "id": "ord_…", "projectId": "vigie", "sessionId": "session_01ABC", "text": "…", "status": "fait", "createdAt": "…", "expiresAt": "…", "doneAt": "…", "result": "Transmis à la session" }] }
+```
+
+La fiche de la session les affiche : « Envoyée », « En cours de transmission », « Transmise », « Refusée » avec la raison, « Expirée ».

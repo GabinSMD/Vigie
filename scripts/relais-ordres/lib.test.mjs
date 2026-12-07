@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { CONSIGNE_MAX as SRC_MAX, CONSIGNE_PREFIX as SRC_PREFIX, consigneProblem } from '../../src/data/consigne';
+import { redactPersonalData } from '../../src/data/personalData';
 import { looksLikeSecret } from '../../src/data/secrets';
 import {
+  CONSIGNE_MAX,
+  CONSIGNE_PREFIX,
   RESULTS,
+  buildConsigneMessage,
+  consigneIsSendable,
   buildMessage,
   commentBody,
   isRelayable,
@@ -268,5 +274,86 @@ describe('un passage', () => {
     expect(calls.patches).toEqual([]);
     expect(calls.sends).toEqual([]);
     expect(calls.logs).toEqual([`${ordre().id} : serait transmis à la session (simulation)`]);
+  });
+});
+
+/* --- Consignes (#94) --- */
+
+const consigne = (over = {}) => ({
+  id: 'ord_01KB0S5Y8RQ4M2X7HZ9C3TNVCO',
+  type: 'consigne',
+  projectId: 'ffd-connect',
+  sessionId: SESSION,
+  target: { kind: 'session', id: SESSION },
+  text: 'Pousse la branche.\nPuis ouvre la PR.',
+  status: 'en_attente',
+  ...over,
+});
+
+const hasPersonalData = (text) => redactPersonalData(text) !== text;
+
+describe('relais : consignes', () => {
+  it('mêmes règles que le Worker : phrase fixe, limite, filtre', () => {
+    expect(CONSIGNE_PREFIX).toBe(SRC_PREFIX);
+    expect(CONSIGNE_MAX).toBe(SRC_MAX);
+    const samples = ['Pousse la branche.', '', ' ', 'é'.repeat(1001), 'a\u0007b', 'a‮b', 'password=x', 'jean@example.org', '06 12 34 56 78', 'Ligne 1\nLigne 2\tfin'];
+    for (const text of samples) {
+      expect(consigneIsSendable(text, { looksLikeSecret, hasPersonalData }), JSON.stringify(text)).toBe(consigneProblem(text.trim()) === null && text.trim() !== '');
+    }
+  });
+
+  it('isRelayable : consigne vers une session, cohérente, avec un texte', () => {
+    expect(isRelayable(consigne())).toBe(true);
+    expect(isRelayable(consigne({ sessionId: 'session_01AUTREXX' }))).toBe(false);
+    expect(isRelayable(consigne({ text: undefined }))).toBe(false);
+    expect(isRelayable(consigne({ target: { kind: 'issue', number: 3 } }))).toBe(false);
+    expect(isRelayable(consigne({ type: 'relancer' }))).toBe(false);
+  });
+
+  it('transmet la phrase fixe puis le texte tel quel, sur l’entrée standard, et marque fait', async () => {
+    const { calls, deps } = setup({ ordres: [consigne()] });
+    const summary = await runPass({ ...deps, hasPersonalData });
+    expect(summary).toMatchObject({ sent: 1, errors: 0 });
+    expect(calls.sends).toEqual([{ sessionId: SESSION, message: 'Consigne de Gabin envoyée depuis Vigie : Pousse la branche.\nPuis ouvre la PR.' }]);
+    expect(buildConsigneMessage(consigne())).toBe(calls.sends[0].message);
+    expect(calls.patches.map((p) => p.body)).toEqual([{ status: 'pris' }, { status: 'fait', result: RESULTS.sent }]);
+    // Le journal du relais ne contient jamais le texte.
+    expect(calls.logs.join('\n')).not.toContain('Pousse');
+  });
+
+  it('session archivée ou introuvable : refusée, jamais de commentaire sur une issue', async () => {
+    const { calls, deps } = setup({ ordres: [consigne()], sendResult: { ok: false, gone: true } });
+    await runPass({ ...deps, hasPersonalData });
+    expect(calls.comments).toEqual([]);
+    expect(calls.patches.at(-1).body).toEqual({ status: 'refuse', reason: RESULTS.consigneGone });
+  });
+
+  it('autre panne : refusée avec une raison', async () => {
+    const { calls, deps } = setup({ ordres: [consigne()], sendResult: { ok: false, gone: false } });
+    await runPass({ ...deps, hasPersonalData });
+    expect(calls.patches.at(-1).body).toEqual({ status: 'refuse', reason: RESULTS.consigneSendFailed });
+  });
+
+  it('texte sensible à la seconde vérification : refusé, rien n’est envoyé', async () => {
+    for (const text of ['password=hunter2', 'Écris à jean@example.org', 'a\u0007b', '']) {
+      const { calls, deps } = setup({ ordres: [consigne({ text })] });
+      await runPass({ ...deps, hasPersonalData });
+      expect(calls.sends).toEqual([]);
+      expect(calls.patches.at(-1).body).toEqual({ status: 'refuse', reason: RESULTS.consigneRefused });
+    }
+  });
+
+  it('ordre expiré ou déjà pris (409) : jamais transmis', async () => {
+    const { calls, deps } = setup({ ordres: [consigne()], patchStatus: () => 409 });
+    const summary = await runPass({ ...deps, hasPersonalData });
+    expect(summary).toMatchObject({ skipped: 1, sent: 0 });
+    expect(calls.sends).toEqual([]);
+  });
+
+  it('les raisons écrites passent les contrôles du Worker', () => {
+    for (const note of [RESULTS.consigneRefused, RESULTS.consigneGone, RESULTS.consigneSendFailed]) {
+      expect(note.length).toBeLessThanOrEqual(200);
+      expect(looksLikeSecret(note)).toBe(false);
+    }
   });
 });

@@ -1,21 +1,27 @@
 import type {
   ApiError,
+  ConsigneRequest,
+  ConsigneState,
   Decision,
   DecisionAnswer,
   Ordre,
+  OrdreConsigne,
   OrdreRequest,
+  OrdreRepondre,
   OrdreStatus,
   OrdreTarget,
   OrdreUpdate,
+  RepondreRequest,
 } from '../../src/data/api';
 import { ORDRE_TYPES } from '../../src/data/api';
+import { CONSIGNE_DUPLICATE_MS, CONSIGNE_MESSAGES, consigneProblem, normaliseConsigne } from '../../src/data/consigne';
 import { SECRET_WARNING, TEXT_MAX, orderExpiresAt } from '../../src/data/ordre';
 import { looksLikeSecret } from '../../src/data/secrets';
 
 /**
  * File des ordres dans D1 (docs/specs/en-attente-de-reponse.md § 4, docs/api-ordres.md).
- * L'app dépose des ordres `repondre` ; le pilote les lit et les fait avancer. Chaque changement
- * est recopié dans le journal (qui, quoi, quand, résultat), jamais le texte de la réponse.
+ * L'app dépose des ordres `repondre` et `consigne` ; le pilote les lit et les fait avancer. Chaque changement
+ * est recopié dans le journal (qui, quoi, quand, résultat), jamais le texte de la réponse ou de la consigne.
  */
 
 export const STATUSES: readonly OrdreStatus[] = ['en_attente', 'pris', 'fait', 'refuse', 'expire'];
@@ -54,6 +60,9 @@ export const MESSAGES = {
   secret: SECRET_WARNING,
   deja_transmise: 'Déjà transmise : le pilote a pris ta réponse.',
   deja_repondue: 'Déjà répondue : le pilote a transmis une réponse.',
+  session_inconnue: "Session introuvable dans le dernier état connu : elle a peut-être fini. Recharge la page.",
+  session_terminee: 'Cette session est terminée ou ne répond plus : elle ne peut plus recevoir de consigne.',
+  consigne_en_double: 'Tu viens d’envoyer cette même consigne à cette session : attends une minute avant de la renvoyer.',
 } as const;
 
 /* --- Lignes D1 --- */
@@ -65,21 +74,22 @@ interface OrdreRow {
   expires_at: string;
   by: string;
   project_id: string;
-  decision_id: string;
-  question: string;
+  decision_id: string | null;
+  question: string | null;
   target: string;
-  option_id: string;
-  option_label: string;
+  option_id: string | null;
+  option_label: string | null;
   text: string | null;
   status: OrdreStatus;
   taken_at: string | null;
   done_at: string | null;
   result: string | null;
   reason: string | null;
+  session_id: string | null;
 }
 
 const COLUMNS =
-  'id, type, created_at, expires_at, by, project_id, decision_id, question, target, option_id, option_label, text, status, taken_at, done_at, result, reason';
+  'id, type, created_at, expires_at, by, project_id, decision_id, question, target, option_id, option_label, text, status, taken_at, done_at, result, reason, session_id';
 
 const opt = <K extends string, V>(key: K, value: V | null | undefined): Partial<Record<K, V>> =>
   value === null || value === undefined ? {} : ({ [key]: value } as Record<K, V>);
@@ -109,36 +119,60 @@ const isAbandoned = (row: Pick<OrdreRow, 'status' | 'taken_at'>, nowIso: string)
 const effectiveStatus = (row: Pick<OrdreRow, 'status' | 'expires_at' | 'taken_at'>, nowIso: string): OrdreStatus =>
   row.status === 'en_attente' && row.expires_at <= nowIso ? 'expire' : isAbandoned(row, nowIso) ? 'refuse' : row.status;
 
+const EXPIRED_REASON = "Le pilote ne l'a pas prise à temps.";
+
 function toOrdre(row: OrdreRow, nowIso: string): Ordre {
-  return {
+  const common = {
     id: row.id,
-    type: row.type as Ordre['type'],
     createdAt: row.created_at,
     expiresAt: row.expires_at,
     by: row.by,
     projectId: row.project_id,
-    decisionId: row.decision_id,
-    question: row.question,
     target: JSON.parse(row.target) as OrdreTarget,
-    optionId: row.option_id,
-    optionLabel: row.option_label,
-    ...opt('text', row.text),
     status: effectiveStatus(row, nowIso),
     ...opt('takenAt', row.taken_at),
     ...opt('doneAt', row.done_at),
     ...opt('result', row.result),
     ...opt('reason', row.reason ?? (isAbandoned(row, nowIso) ? ABANDONED_REASON : null)),
   };
+  if (row.type === 'consigne') {
+    return { ...common, type: 'consigne', sessionId: row.session_id ?? '', text: row.text ?? '' } satisfies OrdreConsigne;
+  }
+  return {
+    ...common,
+    type: 'repondre',
+    decisionId: row.decision_id ?? '',
+    question: row.question ?? '',
+    optionId: row.option_id ?? '',
+    optionLabel: row.option_label ?? '',
+    ...opt('text', row.text),
+  } satisfies OrdreRepondre;
 }
 
-const EXPIRED_REASON = "Le pilote ne l'a pas prise à temps.";
+/** État d'une consigne pour la fiche de la session : statut rendu, raison d'une expiration ou d'un abandon. */
+function toConsigneState(row: OrdreRow, nowIso: string): ConsigneState {
+  const status = effectiveStatus(row, nowIso);
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    sessionId: row.session_id ?? '',
+    text: row.text ?? '',
+    status,
+    createdAt: row.created_at,
+    expiresAt: row.expires_at,
+    ...opt('takenAt', row.taken_at),
+    ...opt('doneAt', row.done_at),
+    ...opt('result', row.result),
+    ...opt('reason', row.reason ?? (status === 'expire' ? EXPIRED_REASON : isAbandoned(row, nowIso) ? ABANDONED_REASON : null)),
+  };
+}
 
 function toAnswer(row: OrdreRow, nowIso: string): DecisionAnswer {
   const status = effectiveStatus(row, nowIso);
   return {
     id: row.id,
     status,
-    optionId: row.option_id,
+    optionId: row.option_id ?? '',
     ...opt('text', row.text),
     createdAt: row.created_at,
     expiresAt: row.expires_at,
@@ -179,15 +213,35 @@ export async function readJson(request: Request): Promise<Record<string, unknown
   return body as Record<string, unknown>;
 }
 
-/** Vérifie la forme de `POST /api/ordres` sans rien croire d'autre que le type, la clé de la décision, l'option et le texte. */
+/**
+ * Vérifie la forme de `POST /api/ordres` sans rien croire d'autre que le type et, selon lui, la clé de la décision,
+ * l'option et le texte (`repondre`), ou la session et le texte (`consigne`).
+ */
 export function parseOrdreRequest(body: Record<string, unknown>): OrdreRequest {
-  const { type, projectId, decisionId, optionId, text } = body;
+  const { type, projectId, decisionId, optionId, sessionId, text } = body;
+  if (!(ORDRE_TYPES as readonly unknown[]).includes(type)) {
+    if (typeof projectId !== 'string') fail(400, 'bad_request', MESSAGES.bad_request);
+    return fail(422, 'type_inconnu', MESSAGES.type_inconnu);
+  }
+  if (type === 'consigne') {
+    if (typeof projectId !== 'string' || typeof sessionId !== 'string' || typeof text !== 'string') {
+      return fail(400, 'bad_request', MESSAGES.bad_request);
+    }
+    return { type, projectId, sessionId, text } satisfies ConsigneRequest;
+  }
   if (typeof projectId !== 'string' || typeof decisionId !== 'string' || typeof optionId !== 'string') {
     return fail(400, 'bad_request', MESSAGES.bad_request);
   }
   if (text !== undefined && text !== null && typeof text !== 'string') fail(400, 'bad_request', MESSAGES.bad_request);
-  if (!(ORDRE_TYPES as readonly unknown[]).includes(type)) fail(422, 'type_inconnu', MESSAGES.type_inconnu);
-  return { type: type as OrdreRequest['type'], projectId, decisionId, optionId, ...(typeof text === 'string' ? { text } : {}) };
+  return { type: 'repondre', projectId, decisionId, optionId, ...(typeof text === 'string' ? { text } : {}) } satisfies RepondreRequest;
+}
+
+/** Texte d'une consigne, normalisé, ou 422 avec la raison (vide, trop long, caractère de contrôle, secret, e-mail ou téléphone). */
+export function checkConsigne(req: ConsigneRequest): string {
+  const text = normaliseConsigne(req.text);
+  const problem = consigneProblem(text);
+  if (problem) fail(422, problem, CONSIGNE_MESSAGES[problem]);
+  return text;
 }
 
 /** Où le pilote transmet la réponse, d'après la décision connue du Worker (§ 4.1, § 4.4). */
@@ -209,7 +263,7 @@ export function targetOf(d: Decision): OrdreTarget {
  * Contrôles 2 et 3 du § 4.2, dans l'ordre : option connue, texte présent ou absent selon `freeText`,
  * 2000 caractères au plus, filtre de secrets. Renvoie le texte nettoyé (sans espaces autour).
  */
-export function checkAnswer(decision: Decision, req: OrdreRequest): string | undefined {
+export function checkAnswer(decision: Decision, req: RepondreRequest): string | undefined {
   const option = decision.options.find((o) => o.id === req.optionId);
   if (!option) fail(422, 'option_inconnue', MESSAGES.option_inconnue);
   const text = req.text?.trim() || undefined;
@@ -234,7 +288,7 @@ export const OWNER_LABEL = 'gabin';
  * à `refuse` et la nouvelle réponse part ; après `fait` : 409 « Déjà répondue », sauf pour une `action`
  * (« Pas encore » ne clôt pas la décision, § 5.4). Tout est écrit dans un seul lot (transaction D1).
  */
-export async function createOrdre(db: D1Database, decision: Decision, req: OrdreRequest, text: string | undefined, who: string, now: Date): Promise<Ordre> {
+export async function createOrdre(db: D1Database, decision: Decision, req: RepondreRequest, text: string | undefined, who: string, now: Date): Promise<OrdreRepondre> {
   const nowIso = now.toISOString();
   const key = [decision.projectId, decision.id] as const;
 
@@ -262,7 +316,7 @@ export async function createOrdre(db: D1Database, decision: Decision, req: Ordre
     .first<{ id: string }>();
 
   const option = decision.options.find((o) => o.id === req.optionId)!;
-  const ordre: Ordre = {
+  const ordre: OrdreRepondre = {
     id: newOrdreId(now),
     type: 'repondre',
     createdAt: nowIso,
@@ -297,7 +351,7 @@ export async function createOrdre(db: D1Database, decision: Decision, req: Ordre
       .bind(...key, nowIso),
     db
       .prepare(
-        `INSERT INTO ordres (${COLUMNS}) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'en_attente', NULL, NULL, NULL, NULL
+        `INSERT INTO ordres (${COLUMNS}) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 'en_attente', NULL, NULL, NULL, NULL, NULL
          WHERE NOT EXISTS (SELECT 1 FROM ordres WHERE project_id = ?6 AND decision_id = ?7
            AND ((status = 'pris' AND taken_at > ?13) OR (?14 = 1 AND status = 'fait')))`,
       )
@@ -327,6 +381,62 @@ export async function createOrdre(db: D1Database, decision: Decision, req: Ordre
   // Le pilote a pris l'ordre précédent entre la lecture et l'écriture.
   if (!results[4]?.meta.changes) conflict(await holderOf());
   return ordre;
+}
+
+/** Session de l'instantané qui reçoit la consigne : seuls son identifiant et son projet sont gardés. */
+export interface ConsigneTarget {
+  projectId: string;
+  sessionId: string;
+}
+
+/**
+ * Dépose une consigne (#94). Pas de remplacement : plusieurs consignes peuvent attendre pour la même session.
+ * Seul garde-fou d'unicité : la même consigne (texte identique après normalisation) pour la même session
+ * moins d'une minute après la précédente est refusée (409 `consigne_en_double`). Le contrôle et l'écriture
+ * sont dans le même lot D1 : deux envois simultanés ne passent pas tous les deux.
+ */
+export async function createConsigne(db: D1Database, target: ConsigneTarget, text: string, who: string, now: Date): Promise<OrdreConsigne> {
+  const nowIso = now.toISOString();
+  const since = new Date(now.getTime() - CONSIGNE_DUPLICATE_MS).toISOString();
+  const ordre: OrdreConsigne = {
+    id: newOrdreId(now),
+    type: 'consigne',
+    createdAt: nowIso,
+    expiresAt: orderExpiresAt(now).toISOString(),
+    by: OWNER_LABEL,
+    projectId: target.projectId,
+    sessionId: target.sessionId,
+    target: { kind: 'session', id: target.sessionId },
+    text,
+    status: 'en_attente',
+  };
+  const results = await db.batch([
+    db
+      .prepare(
+        `INSERT INTO ordres (${COLUMNS})
+         SELECT ?1, 'consigne', ?2, ?3, ?4, ?5, NULL, NULL, ?6, NULL, NULL, ?7, 'en_attente', NULL, NULL, NULL, NULL, ?8
+         WHERE NOT EXISTS (SELECT 1 FROM ordres WHERE type = 'consigne' AND session_id = ?8 AND text = ?7 AND created_at > ?9)`,
+      )
+      .bind(ordre.id, ordre.createdAt, ordre.expiresAt, ordre.by, ordre.projectId, JSON.stringify(ordre.target), text, ordre.sessionId, since),
+    db
+      .prepare(
+        `INSERT INTO journal (at, who, action, ordre_id, project_id, decision_id, option_id, result, session_id)
+         SELECT ?1, ?2, 'creer', ?3, ?4, NULL, NULL, 'en_attente', ?5 WHERE EXISTS (SELECT 1 FROM ordres WHERE id = ?3)`,
+      )
+      .bind(nowIso, who, ordre.id, ordre.projectId, ordre.sessionId),
+  ]);
+  if (!results[0]?.meta.changes) fail(409, 'consigne_en_double', MESSAGES.consigne_en_double);
+  return ordre;
+}
+
+/** Consignes d'une session, de la plus récente à la plus ancienne (20 au plus), pour sa fiche. */
+export async function listConsignes(db: D1Database, sessionId: string, now: Date): Promise<ConsigneState[]> {
+  const nowIso = now.toISOString();
+  const { results } = await db
+    .prepare(`SELECT ${COLUMNS} FROM ordres WHERE type = 'consigne' AND session_id = ?1 ORDER BY created_at DESC, rowid DESC LIMIT 20`)
+    .bind(sessionId)
+    .all<OrdreRow>();
+  return results.map((r) => toConsigneState(r, nowIso));
 }
 
 /** Ordres d'un statut, pour le pilote. `en_attente` : seulement ceux qui ne sont pas expirés (§ 4.3). */
@@ -394,8 +504,8 @@ export async function updateOrdre(db: D1Database, id: string, update: OrdreUpdat
   }
   const note = update.status === 'fait' ? update.result : update.status === 'refuse' ? update.reason : 'pris';
   await db
-    .prepare(`INSERT INTO journal (at, who, action, ordre_id, project_id, decision_id, option_id, result) VALUES (?1, 'pilote', ?2, ?3, ?4, ?5, ?6, ?7)`)
-    .bind(nowIso, update.status === 'pris' ? 'prendre' : update.status, id, row.project_id, row.decision_id, row.option_id, note)
+    .prepare(`INSERT INTO journal (at, who, action, ordre_id, project_id, decision_id, option_id, result, session_id) VALUES (?1, 'pilote', ?2, ?3, ?4, ?5, ?6, ?7, ?8)`)
+    .bind(nowIso, update.status === 'pris' ? 'prendre' : update.status, id, row.project_id, row.decision_id, row.option_id, note, row.session_id)
     .run();
   const after = await db.prepare(`SELECT ${COLUMNS} FROM ordres WHERE id = ?1`).bind(id).first<OrdreRow>();
   return toOrdre(after!, nowIso);
@@ -428,7 +538,7 @@ export async function attachAnswers(db: D1Database, decisions: Decision[], now: 
           .prepare(
             `SELECT ${COLUMNS} FROM (
                SELECT ${COLUMNS}, ROW_NUMBER() OVER (PARTITION BY decision_id ORDER BY created_at DESC, rowid DESC) AS rang
-               FROM ordres WHERE project_id = ?1 AND decision_id IN (${marks})
+               FROM ordres WHERE type = 'repondre' AND project_id = ?1 AND decision_id IN (${marks})
              ) WHERE rang = 1`,
           )
           .bind(projectId, ...chunk),

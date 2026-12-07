@@ -95,9 +95,10 @@ describe('données réelles dans l\'app', () => {
   it('À faire : date de l\'instantané, actions désactivées « Bientôt », fusion = lien GitHub', () => {
     renderLive('#/');
     expect(screen.getByText(/Données de 15 h 02/)).toBeInTheDocument();
+    // La consigne est branchée (#94) : plus de « Bientôt ».
     const consigne = screen.getByRole('button', { name: /Envoyer une consigne/ });
-    expect(consigne).toBeDisabled();
-    expect(consigne).toHaveTextContent('Bientôt');
+    expect(consigne).toBeEnabled();
+    expect(consigne).not.toHaveTextContent('Bientôt');
     const link = screen.getByRole('link', { name: /Ouvrir sur GitHub/ });
     expect(link).toHaveAttribute('href', 'https://github.com/GabinSMD/Vigie/pull/12');
     expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));

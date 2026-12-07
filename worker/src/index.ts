@@ -1,6 +1,8 @@
-import type { DecisionsResponse, OrdreResponse, OrdresResponse, OrdreStatus, ProjetsResponse, SessionsResponse } from '../../src/data/api';
+import type { ConsignesResponse, DecisionsResponse, OrdreResponse, OrdresResponse, OrdreStatus, ProjetsResponse, SessionsResponse } from '../../src/data/api';
 import type { SessionSnapshot } from '../../src/data/snapshot';
+import type { ConsigneRequest } from '../../src/data/api';
 import config from '../../config/projets.json';
+import { sessionIsOver } from '../../src/data/consigne';
 import { redactPersonalDataDeep } from '../../src/data/personalData';
 import { sameSecret, verifyAccess, type AccessEnv, type AccessIdentity } from './access';
 import { readDecisions, type Log } from './decisions';
@@ -11,7 +13,10 @@ import {
   STATUSES,
   attachAnswers,
   checkAnswer,
+  checkConsigne,
+  createConsigne,
   createOrdre,
+  listConsignes,
   listOrdres,
   parseOrdreRequest,
   parseUpdate,
@@ -145,24 +150,65 @@ function sameOriginJson(request: Request): Response | null {
   return null;
 }
 
+/**
+ * Toi, et toi seul : identité Access d'une personne (un jeton de service reçoit 403 : le pilote ne crée
+ * ni ne lit jamais un ordre de l'app), dont l'adresse est exactement `ACCESS_ALLOWED_EMAIL` (D2).
+ * `guard` : la garde CSRF, pour les écritures, passe entre l'identité et l'adresse.
+ */
+async function owner(request: Request, env: Env, deps: Deps, guard: boolean): Promise<{ ok: true; email: string } | { ok: false; response: Response }> {
+  const auth = await access(request, env, deps);
+  if (!auth.ok) return auth;
+  if (guard) {
+    const refused = sameOriginJson(request);
+    if (refused) return { ok: false, response: refused };
+  }
+  if (auth.identity.kind !== 'user') return { ok: false, response: json({ error: 'forbidden', message: MESSAGES.forbidden }, 403) };
+  // D2 : ta seule adresse, comparée exactement, même si la politique Access était élargie.
+  const allowed = configured(env.ACCESS_ALLOWED_EMAIL)?.toLowerCase();
+  if (!allowed) return { ok: false, response: notConfigured() };
+  if (auth.identity.email.trim().toLowerCase() !== allowed) {
+    (deps.log ?? (() => {}))('ordres: adresse non autorisée');
+    return { ok: false, response: json({ error: 'forbidden', message: MESSAGES.adresse_non_autorisee }, 403) };
+  }
+  return { ok: true, email: auth.identity.email };
+}
+
+/**
+ * Consigne (#94) : la session doit être dans l'instantané courant, dans le même projet, et ne pas être
+ * terminée ni déconnectée. Rien d'autre n'est cru de la requête : la cible est recopiée depuis l'instantané.
+ */
+async function postConsigne(env: Env, deps: Deps, db: D1Database, req: ConsigneRequest, email: string): Promise<Response> {
+  if (!deps.projets.some((p) => p.id === req.projectId)) return json({ error: 'session_inconnue', message: MESSAGES.session_inconnue }, 404);
+  const snapshot = await readSnapshot(env);
+  const session = snapshot && snapshot !== 'invalid' ? snapshot.sessions.find((s) => s?.id === req.sessionId && s.projectId === req.projectId) : undefined;
+  if (!session || typeof session.id !== 'string') return json({ error: 'session_inconnue', message: MESSAGES.session_inconnue }, 404);
+  if (sessionIsOver({ statusLabel: String(session.statusLabel ?? ''), disconnected: session.disconnected })) {
+    return json({ error: 'session_terminee', message: MESSAGES.session_terminee }, 422);
+  }
+  const text = checkConsigne(req);
+  const ordre = await createConsigne(db, { projectId: session.projectId, sessionId: session.id }, text, email, deps.now());
+  const body: OrdreResponse = { ordre };
+  return json(body, 201);
+}
+
 async function ordres(request: Request, env: Env, deps: Deps, pathname: string): Promise<Response> {
   const db = env.VIGIE_DB;
+  if (pathname === '/api/consignes') {
+    if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
+    const me = await owner(request, env, deps, false);
+    if (!me.ok) return me.response;
+    if (!db) return json({ error: 'db_unavailable' }, 503);
+    const sessionId = new URL(request.url).searchParams.get('sessionId') ?? '';
+    if (!sessionId || sessionId.length > 200) return json({ error: 'bad_request', message: MESSAGES.bad_request }, 400);
+    const body: ConsignesResponse = { generatedAt: deps.now().toISOString(), consignes: await listConsignes(db, sessionId, deps.now()) };
+    return json(body);
+  }
   if (pathname === '/api/ordres' && request.method === 'POST') {
-    const auth = await access(request, env, deps);
-    if (!auth.ok) return auth.response;
-    const guard = sameOriginJson(request);
-    if (guard) return guard;
-    // Le pilote (jeton de service) ne crée jamais d'ordre : seule ta connexion le peut.
-    if (auth.identity.kind !== 'user') return json({ error: 'forbidden', message: MESSAGES.forbidden }, 403);
-    // D2 : ta seule adresse, comparée exactement, même si la politique Access était élargie.
-    const allowed = configured(env.ACCESS_ALLOWED_EMAIL)?.toLowerCase();
-    if (!allowed) return notConfigured();
-    if (auth.identity.email.trim().toLowerCase() !== allowed) {
-      (deps.log ?? (() => {}))('ordres: adresse non autorisée');
-      return json({ error: 'forbidden', message: MESSAGES.adresse_non_autorisee }, 403);
-    }
+    const me = await owner(request, env, deps, true);
+    if (!me.ok) return me.response;
     if (!db) return json({ error: 'db_unavailable' }, 503);
     const req = parseOrdreRequest(await readJson(request));
+    if (req.type === 'consigne') return postConsigne(env, deps, db, req, me.email);
     const projet = deps.projets.find((p) => p.id === req.projectId);
     if (!projet) return json({ error: 'decision_inconnue', message: MESSAGES.decision_inconnue }, 404);
     let known: DecisionsResponse;
@@ -174,7 +220,7 @@ async function ordres(request: Request, env: Env, deps: Deps, pathname: string):
     const decision = known.decisions.find((d) => d.id === req.decisionId);
     if (!decision) return json({ error: 'decision_inconnue', message: MESSAGES.decision_inconnue }, 404);
     const text = checkAnswer(decision, req);
-    const ordre = await createOrdre(db, decision, req, text, auth.identity.email, deps.now());
+    const ordre = await createOrdre(db, decision, req, text, me.email, deps.now());
     const body: OrdreResponse = { ordre };
     return json(body, 201);
   }
@@ -203,12 +249,12 @@ async function ordres(request: Request, env: Env, deps: Deps, pathname: string):
 }
 
 /**
- * Routes : GET /api/projets, /api/sessions et /api/decisions (lecture) ; /api/ordres (file des ordres,
- * identité Access vérifiée). Tout le reste est refusé.
+ * Routes : GET /api/projets, /api/sessions et /api/decisions (lecture) ; /api/ordres (file des ordres) et
+ * GET /api/consignes (consignes d'une session, pour sa fiche), identité Access vérifiée. Tout le reste est refusé.
  */
 export async function handle(request: Request, env: Env, deps: Deps = defaults()): Promise<Response> {
   const { pathname } = new URL(request.url);
-  if (pathname === '/api/ordres' || pathname.startsWith('/api/ordres/')) {
+  if (pathname === '/api/ordres' || pathname.startsWith('/api/ordres/') || pathname === '/api/consignes') {
     try {
       return await ordres(request, env, deps, pathname);
     } catch (error) {

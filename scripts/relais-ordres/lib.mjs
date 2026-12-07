@@ -49,13 +49,37 @@ export function readConfig(env) {
 /** Identifiant de session cloud, vérifié avant d'être passé en argument à la CLI. */
 export const SESSION_ID = /^(?:session|cse)_[A-Za-z0-9]{6,64}$/;
 
-/** Le relais ne prend que les réponses destinées à une session ; le reste attend le pilote. */
+/**
+ * Le relais ne prend que les réponses et les consignes destinées à une session ; le reste attend le pilote.
+ * Une consigne doit viser la même session dans `sessionId` et dans `target`, et porter un texte.
+ */
 export const isRelayable = (ordre) =>
-  ordre?.type === 'repondre' &&
+  (ordre?.type === 'repondre' || (ordre?.type === 'consigne' && ordre.sessionId === ordre.target?.id && typeof ordre.text === 'string')) &&
   typeof ordre.id === 'string' &&
   ordre.target?.kind === 'session' &&
   typeof ordre.target.id === 'string' &&
   SESSION_ID.test(ordre.target.id);
+
+/** Phrase FIXE devant une consigne (même valeur que `CONSIGNE_PREFIX` dans `src/data/consigne.ts`, vérifiée par les tests). */
+export const CONSIGNE_PREFIX = 'Consigne de Gabin envoyée depuis Vigie : ';
+/** Même limite que `CONSIGNE_MAX` dans `src/data/consigne.ts`. */
+export const CONSIGNE_MAX = 1000;
+const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+
+/**
+ * Seconde vérification d'une consigne avant l'envoi, comme le Worker : vide, trop longue, caractère de contrôle,
+ * secret, e-mail ou téléphone. Rend `true` si elle peut partir.
+ */
+export const consigneIsSendable = (text, { looksLikeSecret, hasPersonalData }) =>
+  typeof text === 'string' &&
+  text.trim() !== '' &&
+  [...text].length <= CONSIGNE_MAX &&
+  !CONTROL.test(text) &&
+  !looksLikeSecret(text) &&
+  !hasPersonalData(text);
+
+/** Message d'une consigne : la phrase fixe, puis le texte tel quel. Rien n'est reformulé ni ajouté. */
+export const buildConsigneMessage = (ordre) => `${CONSIGNE_PREFIX}${ordre.text}`;
 
 /** Une suite de 5 tirets ou plus fermerait le bloc du gabarit : elle est remplacée (§ 4.4). */
 export const neutralise = (text) => text.replace(/-{5,}/g, '— — —');
@@ -106,6 +130,9 @@ export const RESULTS = {
   closedNoIssue: 'Session fermée, aucune issue liée',
   closedNoComment: (n) => `Session fermée, et le commentaire sur l'issue #${n} a échoué`,
   sendFailed: "Le relais de penny n'a pas pu l'envoyer : réponds à nouveau",
+  consigneRefused: "Consigne refusée par le relais : texte vide, trop long, invisible ou sensible",
+  consigneGone: 'Session archivée ou introuvable',
+  consigneSendFailed: "Le relais de penny n'a pas pu l'envoyer : renvoie-la",
 };
 
 /**
@@ -113,9 +140,11 @@ export const RESULTS = {
  * - `api.list()` : ordres `en_attente` ; `api.patch(id, body)` : `{ status }` HTTP ;
  * - `send(sessionId, message)` : `{ ok }` ou `{ ok: false, gone }` ;
  * - `comment(projet, number, body)` : `true` si le commentaire est posé (absent : pas de `gh`) ;
- * - `looksLikeSecret(text)` ; `projets` : `config/projets.json` ; `log(line)` : jamais le texte ni un jeton.
+ * - `looksLikeSecret(text)`, `hasPersonalData(text)` ; `projets` : `config/projets.json` ; `log(line)` : jamais le texte ni un jeton.
+ *
+ * Une consigne n'a pas de repli : session archivée ou introuvable → `refuse`, jamais un commentaire sur une issue.
  */
-export async function runPass({ api, send, comment, looksLikeSecret, projets, log, dryRun = false }) {
+export async function runPass({ api, send, comment, looksLikeSecret, hasPersonalData = () => false, projets, log, dryRun = false }) {
   const summary = { seen: 0, sent: 0, posted: 0, refused: 0, skipped: 0, errors: 0 };
   const ordres = await api.list();
   summary.seen = ordres.length;
@@ -126,7 +155,7 @@ export async function runPass({ api, send, comment, looksLikeSecret, projets, lo
       continue;
     }
     if (dryRun) {
-      log(`${ordre.id} : serait transmis à la session (simulation)`);
+      log(`${ordre.id} : ${ordre.type === 'consigne' ? 'consigne qui serait transmise' : 'serait transmis'} à la session (simulation)`);
       continue;
     }
 
@@ -150,6 +179,18 @@ export async function runPass({ api, send, comment, looksLikeSecret, projets, lo
       if (taken.status !== 200) {
         summary.errors++;
         log(`${ordre.id} : prise impossible (${taken.status})`);
+        continue;
+      }
+
+      if (ordre.type === 'consigne') {
+        if (!consigneIsSendable(ordre.text, { looksLikeSecret, hasPersonalData })) {
+          await finish({ status: 'refuse', reason: RESULTS.consigneRefused }, 'refused', 'consigne refusée par la seconde vérification');
+          continue;
+        }
+        const result = await send(ordre.target.id, buildConsigneMessage(ordre));
+        if (result.ok) await finish({ status: 'fait', result: RESULTS.sent }, 'sent', 'consigne transmise à la session');
+        else if (result.gone) await finish({ status: 'refuse', reason: RESULTS.consigneGone }, 'refused', 'consigne refusée, session archivée ou introuvable');
+        else await finish({ status: 'refuse', reason: RESULTS.consigneSendFailed }, 'refused', 'consigne refusée, envoi impossible');
         continue;
       }
 
