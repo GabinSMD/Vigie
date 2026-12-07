@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiError, ConsigneRequest, ConsigneState, ConsignesResponse, OrdreResponse } from './api';
 import { dateTimeFr } from '../lib/format';
 import { SESSION_EXPIRED } from './ordres';
@@ -67,25 +67,57 @@ export async function getConsignes(apiUrl: string, sessionId: string, fetchFn: F
   }
 }
 
+/** Délai entre deux relectures tant qu'une consigne attend le relais ou le pilote. */
+export const CONSIGNES_POLL_MS = 30_000;
+
+const pending = (list: ConsigneState[] | null) => Boolean(list?.some((c) => c.status === 'en_attente' || c.status === 'pris'));
+
 /**
- * Consignes de la session, relues à l'ouverture de la fiche. `add` place tout de suite la consigne
- * qui vient de partir en tête, sans attendre la relecture.
+ * Consignes de la session : relues à l'ouverture de la fiche, toutes les 30 s tant qu'une consigne est
+ * `en_attente` ou `pris`, et au retour sur l'onglet. `add` place tout de suite la consigne qui vient de partir
+ * en tête. Une réponse arrivée après un changement de session est ignorée : la fiche B n'affiche jamais celles de A.
  */
 export function useConsignes(apiUrl: string | undefined, sessionId: string | undefined) {
-  const [consignes, setConsignes] = useState<ConsigneState[] | null>(null);
+  const [state, setState] = useState<{ sessionId: string | undefined; list: ConsigneState[] | null }>({ sessionId, list: null });
+  const current = useRef(sessionId);
+  current.current = sessionId;
 
   const reload = useCallback(async () => {
     if (!apiUrl || !sessionId) return;
     const list = await getConsignes(apiUrl, sessionId);
-    if (list) setConsignes(list);
+    if (list && current.current === sessionId) setState({ sessionId, list });
   }, [apiUrl, sessionId]);
 
   useEffect(() => {
-    setConsignes(null);
+    setState({ sessionId, list: null });
     void reload();
+  }, [reload, sessionId]);
+
+  const consignes = state.sessionId === sessionId ? state.list : null;
+  const waiting = pending(consignes);
+
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setInterval(() => void reload(), CONSIGNES_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [waiting, reload]);
+
+  useEffect(() => {
+    const onFocus = () => void reload();
+    const onVisible = () => document.visibilityState === 'visible' && void reload();
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [reload]);
 
-  const add = useCallback((c: ConsigneState) => setConsignes((list) => [c, ...(list ?? []).filter((x) => x.id !== c.id)]), []);
+  const add = useCallback(
+    (c: ConsigneState) =>
+      setState((s) => (c.sessionId === current.current ? { sessionId: c.sessionId, list: [c, ...(s.sessionId === c.sessionId ? (s.list ?? []) : []).filter((x) => x.id !== c.id)] } : s)),
+    [],
+  );
 
   return { consignes, reload, add };
 }

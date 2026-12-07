@@ -1,10 +1,11 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { HashRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Shell } from '../App';
 import type { ConsigneState, ProjetsResponse, SessionsResponse } from '../data/api';
 import { CONSIGNE_MAX } from '../data/consigne';
+import { CONSIGNES_POLL_MS } from '../data/consigneApi';
 import { buildLiveData } from '../data/live';
 import { DataSetProvider } from '../data/source';
 import { StoreProvider } from '../data/store';
@@ -163,6 +164,58 @@ describe('Envoyer une consigne en données réelles (#94)', () => {
     renderSession('session_01FIN');
     const button = screen.getByRole('button', { name: /Envoyer une consigne/ });
     expect(button).toBeDisabled();
+    expect(button).not.toHaveTextContent('Bientôt');
     expect(button).toHaveAccessibleDescription('Session terminée : elle ne reçoit plus de consigne.');
+  });
+
+  it('relit l’état toutes les 30 s tant qu’une consigne attend, puis s’arrête', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let current: ConsigneState[] = [state()];
+      const { fetchMock } = stubApi([]);
+      fetchMock.mockImplementation(async () => reply(200, { generatedAt: NOW.toISOString(), consignes: current }));
+      renderSession('session_01EN');
+      const list = await screen.findByRole('region', { name: 'Consignes envoyées' });
+      expect(within(list).getByText('Envoyée')).toBeInTheDocument();
+      current = [state({ status: 'fait', result: 'Transmis à la session', doneAt: '2026-11-24T14:12:00Z' })];
+      await act(() => vi.advanceTimersByTimeAsync(CONSIGNES_POLL_MS));
+      expect(within(screen.getByRole('region', { name: 'Consignes envoyées' })).getByText('Transmise')).toBeInTheDocument();
+      const calls = fetchMock.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(CONSIGNES_POLL_MS * 3));
+      expect(fetchMock.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('relit l’état au retour sur l’onglet', async () => {
+    let current: ConsigneState[] = [state({ status: 'fait', result: 'Transmis à la session' })];
+    const { fetchMock } = stubApi([]);
+    fetchMock.mockImplementation(async () => reply(200, { generatedAt: NOW.toISOString(), consignes: current }));
+    renderSession('session_01EN');
+    await screen.findByText('Transmise');
+    current = [state({ id: 'ord_2', text: 'Nouvelle', status: 'refuse', reason: 'Session archivée ou introuvable' }), ...current];
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    expect(await screen.findByText(/Session archivée ou introuvable/)).toBeInTheDocument();
+  });
+
+  it('une réponse tardive pour une autre session ne s’affiche pas sur la fiche', async () => {
+    let releaseA: (r: Response) => void = () => {};
+    const fetchMock = vi.fn(async (input: string) => {
+      const id = new URL(input).searchParams.get('sessionId');
+      if (id === 'session_01EN') return new Promise<Response>((resolve) => (releaseA = resolve));
+      return reply(200, { generatedAt: NOW.toISOString(), consignes: [] });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    renderSession('session_01EN');
+    await act(async () => {
+      window.location.hash = '#/projets/vigie/sessions/session_01FIN';
+    });
+    expect(await screen.findByRole('heading', { name: 'Finie' })).toBeInTheDocument();
+    await act(async () => releaseA(reply(200, { generatedAt: NOW.toISOString(), consignes: [state({ text: 'Secret de A' })] })));
+    expect(screen.queryByText('Secret de A')).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Consignes envoyées' })).not.toBeInTheDocument();
   });
 });

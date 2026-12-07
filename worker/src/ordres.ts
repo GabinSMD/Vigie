@@ -47,7 +47,7 @@ const fail = (status: number, error: string, message?: string, extra: Partial<Ap
 /** Messages affichés sur la carte (§ 3.3), en tutoiement. */
 export const MESSAGES = {
   unauthorized: 'Ta connexion a expiré : recharge la page pour te reconnecter.',
-  forbidden: 'Seule ta connexion personnelle peut répondre à une décision.',
+  forbidden: 'Seule ta connexion personnelle peut envoyer un ordre depuis Vigie.',
   adresse_non_autorisee: "Cette adresse n'est pas autorisée à répondre : connecte-toi avec ton adresse personnelle.",
   bad_request: 'Requête illisible : recharge la page et réessaie.',
   cross_site: "Requête venue d'un autre site : refusée.",
@@ -103,6 +103,10 @@ export const TAKEN_TTL_MS = 2 * 3_600_000;
 export const ABANDONED_REASON =
   "Le pilote l'a prise sans la terminer : il peut encore la transmettre. Vérifie la session avant de répondre à nouveau.";
 
+/** Même cas pour une consigne : elle est peut-être arrivée à la session, la renvoyer la ferait lire deux fois. */
+export const CONSIGNE_ABANDONED_REASON =
+  "Le pilote l'a prise sans la terminer : elle a peut-être été transmise. Vérifie la session avant de la renvoyer.";
+
 /** Raison écrite sur l'ordre abandonné quand une nouvelle réponse le remplace : le pilote ne peut plus le terminer. */
 export const REPLACED_ABANDONED_REASON = "Le pilote l'a prise sans la terminer, puis une nouvelle réponse l'a remplacée.";
 
@@ -133,7 +137,7 @@ function toOrdre(row: OrdreRow, nowIso: string): Ordre {
     ...opt('takenAt', row.taken_at),
     ...opt('doneAt', row.done_at),
     ...opt('result', row.result),
-    ...opt('reason', row.reason ?? (isAbandoned(row, nowIso) ? ABANDONED_REASON : null)),
+    ...opt('reason', row.reason ?? (isAbandoned(row, nowIso) ? (row.type === 'consigne' ? CONSIGNE_ABANDONED_REASON : ABANDONED_REASON) : null)),
   };
   if (row.type === 'consigne') {
     return { ...common, type: 'consigne', sessionId: row.session_id ?? '', text: row.text ?? '' } satisfies OrdreConsigne;
@@ -163,7 +167,7 @@ function toConsigneState(row: OrdreRow, nowIso: string): ConsigneState {
     ...opt('takenAt', row.taken_at),
     ...opt('doneAt', row.done_at),
     ...opt('result', row.result),
-    ...opt('reason', row.reason ?? (status === 'expire' ? EXPIRED_REASON : isAbandoned(row, nowIso) ? ABANDONED_REASON : null)),
+    ...opt('reason', row.reason ?? (status === 'expire' ? EXPIRED_REASON : isAbandoned(row, nowIso) ? CONSIGNE_ABANDONED_REASON : null)),
   };
 }
 

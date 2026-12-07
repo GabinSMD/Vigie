@@ -4,7 +4,7 @@ import { CONSIGNE_MAX, CONSIGNE_MESSAGES } from '../../src/data/consigne';
 import { SECRET_WARNING, orderExpiresAt } from '../../src/data/ordre';
 import { CERTS_FORCE_MIN_MS, resetAccessCache, teamIssuer, verifyAccess } from './access';
 import { configured, handle, type Deps, type Env } from './index';
-import { ABANDONED_REASON, ANSWER_BATCH, MESSAGES, REPLACED_ABANDONED_REASON, TAKEN_TTL_MS, attachAnswers, newOrdreId } from './ordres';
+import { ABANDONED_REASON, ANSWER_BATCH, CONSIGNE_ABANDONED_REASON, MESSAGES, REPLACED_ABANDONED_REASON, TAKEN_TTL_MS, attachAnswers, newOrdreId } from './ordres';
 import { AUD, CERTS_URL, TEAM, claims, makeTeam, type TestTeam } from './test/access';
 import { fakeD1 } from './test/d1';
 
@@ -918,7 +918,11 @@ describe('POST /api/ordres : consigne', () => {
       [consigne('   \n  '), 422, 'texte_manquant'],
       [consigne('é'.repeat(CONSIGNE_MAX + 1)), 422, 'texte_trop_long'],
       [consigne('Pousse\u0007 la branche.'), 422, 'controle'],
-      [consigne('Pousse ‮la branche.'), 422, 'controle'],
+      [consigne('Pousse \u202Ela branche.'), 422, 'controle'],
+      [consigne('Corrige le test\u{E0069}\u{E0067}\u{E006E}'), 422, 'controle'],
+      [consigne('Pousse\u200Bla branche.'), 422, 'controle'],
+      [consigne('Pousse\uFEFF la branche.'), 422, 'controle'],
+      [consigne('Pousse la\u2028branche.'), 422, 'controle'],
       [consigne(`Utilise ${secret}`), 422, 'secret'],
       [consigne('password=hunter2'), 422, 'secret'],
       [consigne('Écris à jean.dupont@example.org'), 422, 'donnees_personnelles'],
@@ -970,10 +974,14 @@ describe('POST /api/ordres : consigne', () => {
     expect(ctx.count('ordres')).toBe(1);
     expect(ctx.count('journal')).toBe(1);
     await created(await asUser(ctx, consigne('Ouvre la PR.')));
-    ctx.setNow(new Date(NOW.getTime() + 60_001));
+    // Frontière exacte : 59 999 ms après, encore refusée ; 60 000 ms après, acceptée.
+    ctx.setNow(new Date(NOW.getTime() + 59_999));
+    expect((await asUser(ctx, consigne('Pousse la branche.'))).status).toBe(409);
+    ctx.setNow(new Date(NOW.getTime() + 60_000));
     await created(await asUser(ctx, consigne('Pousse la branche.')));
     // Plusieurs consignes peuvent attendre ensemble pour la même session.
     expect(((await (await asPilot(ctx, 'GET', '/api/ordres?status=en_attente')).json()) as OrdresResponse).ordres).toHaveLength(3);
+    expect(ctx.count('journal')).toBe(3);
   });
 
   it('ordre expiré : jamais transmis, affiché « expirée » avec la raison', async () => {
@@ -984,6 +992,18 @@ describe('POST /api/ordres : consigne', () => {
     expect((await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'pris' })).status).toBe(409);
     const body = (await (await consignesOf(ctx, 'session_01ABC')).json()) as ConsignesResponse;
     expect(body.consignes).toEqual([expect.objectContaining({ id: ordre.id, status: 'expire', reason: "Le pilote ne l'a pas prise à temps." })]);
+  });
+
+  it('prise puis abandonnée par le pilote : raison propre aux consignes (peut-être transmise)', async () => {
+    const ctx = setup();
+    const ordre = await created(await asUser(ctx, consigne('Pousse la branche.')));
+    await asPilot(ctx, 'PATCH', `/api/ordres/${ordre.id}`, { status: 'pris' });
+    ctx.setNow(new Date(NOW.getTime() + TAKEN_TTL_MS + 1000));
+    const body = (await (await consignesOf(ctx, 'session_01ABC')).json()) as ConsignesResponse;
+    expect(body.consignes).toEqual([expect.objectContaining({ status: 'refuse', reason: CONSIGNE_ABANDONED_REASON })]);
+    const refused = ((await (await asPilot(ctx, 'GET', '/api/ordres?status=refuse')).json()) as OrdresResponse).ordres;
+    expect(refused).toEqual([expect.objectContaining({ id: ordre.id, reason: CONSIGNE_ABANDONED_REASON })]);
+    expect(CONSIGNE_ABANDONED_REASON).not.toBe(ABANDONED_REASON);
   });
 
   it('refus du pilote : visible avec sa raison', async () => {

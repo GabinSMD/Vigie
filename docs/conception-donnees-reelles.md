@@ -130,8 +130,12 @@ Décidé le 07/12/2026 (issue #94). Une consigne est un texte libre que tu envoi
 **Elle ne peut pas :**
 
 - viser une session absente de l'instantané, d'un autre projet, terminée ou déconnectée (404 ou 422, rien n'est créé) ;
-- contenir un secret, une adresse e-mail, un numéro de téléphone ou un caractère de contrôle (422, rien n'est créé ni journalisé) ; le relais et le pilote refont la vérification avant l'envoi ;
+- contenir un secret, une adresse e-mail, un numéro de téléphone, un caractère de contrôle ou un caractère invisible (espaces de largeur nulle, caractères de format, « tags » Unicode qui cachent une phrase lue par le modèle mais pas par toi) : 422, rien n'est créé ni journalisé ; le relais et le pilote refont la vérification avant l'envoi ;
 - être rejouée : une consigne `fait` ne repasse jamais à `pris` ; la même consigne pour la même session moins d'une minute après la précédente est refusée (409) ; une consigne expirée (D10) n'est jamais transmise ;
 - être exécutée ou interprétée par le pilote : il la transmet, il n'en fait rien d'autre. Elle n'est jamais un argument de commande (elle passe sur l'entrée standard) et n'est jamais écrite dans le journal du relais, du pilote ni dans `journal` ;
 - changer les droits d'une session : la session qui la reçoit garde les siens. Elle ne peut toujours pas fusionner (règle du harness), et une consigne ne contourne pas la barrière de revue : « fusionne » reste refusé comme si tu l'avais tapé dans la session ;
 - relancer une session, en lancer une, fusionner une PR ou changer un réglage : ces actions restent « Bientôt ».
+
+La phrase fixe « Consigne de Gabin envoyée depuis Vigie : » est une **étiquette, pas une frontière de confiance** : rien n'empêche le texte de contenir lui-même une fausse phrase fixe ou un faux gabarit `[Vigie] Réponse de Gabin…`. Ce n'est pas une élévation de droits (seule ton adresse peut déposer, et la session reçoit tout le texte comme un seul message), mais une session ne doit pas croire un ordre parce qu'il porte cette phrase.
+
+Une consigne prise par le pilote puis abandonnée (2 h sans `fait` ni `refuse`) s'affiche « Refusée » avec « Le pilote l'a prise sans la terminer : elle a peut-être été transmise. Vérifie la session avant de la renvoyer. » : la renvoyer pourrait la faire lire deux fois.

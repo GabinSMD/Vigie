@@ -21,17 +21,21 @@ export const CONSIGNE_PREFIX = 'Consigne de Gabin envoyée depuis Vigie : ';
 export const CONSIGNE_DUPLICATE_MS = 60_000;
 
 /**
- * Caractères de contrôle refusés : tout C0 et C1 sauf la tabulation et le saut de ligne, et les
- * caractères qui inversent le sens d'affichage (un texte qui ne se lit pas comme il s'envoie).
+ * Caractères refusés, parce qu'un texte doit se lire comme il s'envoie : tout C0 et C1 sauf la tabulation
+ * et le saut de ligne ; les séparateurs U+2028 et U+2029 ; toute la catégorie « format » (`Cf` : espaces de
+ * largeur nulle, trait d'union conditionnel, U+FEFF, marques de sens d'écriture…) ; tout le bloc des
+ * « tags » U+E0000 à U+E007F, qui peut cacher une phrase entière lue par le modèle mais invisible à l'écran.
+ * Seule exception : le liant U+200D entre deux emoji (emoji composés).
+ * Même expression dans `scripts/relais-ordres/lib.mjs` (équivalence vérifiée par ses tests).
  */
-const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u2028\u2029\u{E0000}-\u{E007F}]|(?!\u200D)\p{Cf}|(?<!\p{Extended_Pictographic}\uFE0F?)\u200D|\u200D(?!\p{Extended_Pictographic})/u;
 
 export type ConsigneProblem = 'texte_manquant' | 'texte_trop_long' | 'controle' | 'secret' | 'donnees_personnelles';
 
 export const CONSIGNE_MESSAGES: Record<ConsigneProblem, string> = {
   texte_manquant: 'Écris la consigne avant de l’envoyer.',
   texte_trop_long: `Ta consigne dépasse ${CONSIGNE_MAX} caractères.`,
-  controle: 'Ta consigne contient des caractères invisibles : retape-la.',
+  controle: 'Ta consigne contient des caractères invisibles ou de contrôle : retape-la sans copier-coller.',
   secret: SECRET_WARNING,
   donnees_personnelles: "Pas d'adresse e-mail ni de numéro de téléphone dans une consigne.",
 };
@@ -44,11 +48,16 @@ export function consigneProblem(text: string): ConsigneProblem | null {
   if (!text) return 'texte_manquant';
   if ([...text].length > CONSIGNE_MAX) return 'texte_trop_long';
   if (CONTROL.test(text)) return 'controle';
-  if (looksLikeSecret(text)) return 'secret';
-  if (redactPersonalData(text) !== text) return 'donnees_personnelles';
+  // Les filtres lisent aussi la forme NFKC : une variante pleine largeur ou compatible ne les contourne pas.
+  const folded = text.normalize('NFKC');
+  if (looksLikeSecret(text) || looksLikeSecret(folded)) return 'secret';
+  if (redactPersonalData(text) !== text || redactPersonalData(folded) !== folded) return 'donnees_personnelles';
   return null;
 }
 
 /** Session terminée : le bouton de consigne ne s'affiche pas actif et le Worker refuse la consigne. */
 export const sessionIsOver = (session: Pick<SnapshotSession, 'statusLabel' | 'disconnected'>) =>
   Boolean(session.disconnected) || /^termin/i.test(session.statusLabel.trim());
+
+/** Session absente des données ou terminée : le bouton de consigne est désactivé. */
+export const consigneClosed = (session: Pick<SnapshotSession, 'statusLabel' | 'disconnected'> | undefined) => !session || sessionIsOver(session);

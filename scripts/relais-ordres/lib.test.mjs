@@ -58,6 +58,7 @@ function setup({ ordres = [ordre()], patchStatus = () => 200, sendResult = { ok:
         }
       : null,
     looksLikeSecret,
+    hasPersonalData: (text) => redactPersonalData(text) !== text,
     projets,
     log: (line) => calls.logs.push(line),
   };
@@ -299,6 +300,37 @@ describe('relais : consignes', () => {
     const samples = ['Pousse la branche.', '', ' ', 'é'.repeat(1001), 'a\u0007b', 'a‮b', 'password=x', 'jean@example.org', '06 12 34 56 78', 'Ligne 1\nLigne 2\tfin'];
     for (const text of samples) {
       expect(consigneIsSendable(text, { looksLikeSecret, hasPersonalData }), JSON.stringify(text)).toBe(consigneProblem(text.trim()) === null && text.trim() !== '');
+    }
+  });
+
+  it('même filtre de caractères que le Worker, sur tout le plan de base, les tags et des emoji', () => {
+    const filters = { looksLikeSecret: () => false, hasPersonalData: () => false };
+    const differ = [];
+    const check = (c) => {
+      const text = `a${c}b`;
+      const problem = consigneProblem(text);
+      const workerOk = problem === null || problem === 'secret' || problem === 'donnees_personnelles';
+      if (consigneIsSendable(text, filters) !== workerOk) differ.push(c.codePointAt(0));
+    };
+    for (let cp = 0; cp <= 0xffff; cp++) if (cp < 0xd800 || cp > 0xdfff) check(String.fromCodePoint(cp));
+    for (let cp = 0xe0000; cp <= 0xe007f; cp++) check(String.fromCodePoint(cp));
+    for (const c of ['👩\u200D💻', '🏳️\u200D🌈', '\u200D💻', '👩\u200D']) check(c);
+    expect(differ).toEqual([]);
+  });
+
+  it('runPass exige les deux filtres : un appelant qui en oublie un ne transmet rien', async () => {
+    const { calls, deps } = setup({ ordres: [consigne()] });
+    await expect(runPass({ ...deps, hasPersonalData: undefined })).rejects.toThrow(/filtres manquants/);
+    expect(calls.patches).toEqual([]);
+    expect(calls.sends).toEqual([]);
+  });
+
+  it('caractères invisibles (tags Unicode, largeur nulle) : refusée par le relais', async () => {
+    for (const text of ['Corrige le test\u{E0069}\u{E0067}', 'Pousse\u200Bla branche']) {
+      const { calls, deps } = setup({ ordres: [consigne({ text })] });
+      await runPass(deps);
+      expect(calls.sends).toEqual([]);
+      expect(calls.patches.at(-1).body).toEqual({ status: 'refuse', reason: RESULTS.consigneRefused });
     }
   });
 

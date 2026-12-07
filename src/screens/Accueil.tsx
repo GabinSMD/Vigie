@@ -5,6 +5,7 @@ import { DecisionCard } from '../components/DecisionCard';
 import { Icon } from '../components/Icon';
 import { LaunchedList } from '../components/LaunchedRow';
 import { ActionButton } from '../components/ActionButton';
+import { consigneClosed } from '../data/consigne';
 import { answeredWithin, isDecision, needsYou, sortDecisionItems, type DecisionItem } from '../data/decisionState';
 import { useData } from '../data/source';
 import { pendingItems, useStore, viewOf, type Launched } from '../data/store';
@@ -93,7 +94,13 @@ export function Accueil() {
             status="attention"
             title={item.title}
           >
-            <ActionButton live={live} ready className={pri} disabled={offline} onClick={() => setSheet({ kind: 'consigne', session: item.sessionId })}>
+            <ActionButton
+              live={live}
+              ready
+              className={pri}
+              disabled={offline || (live && consigneClosed(findSession(item.sessionId)))}
+              onClick={() => setSheet({ kind: 'consigne', session: item.sessionId })}
+            >
               Envoyer une consigne
             </ActionButton>
             <Link className="btn" to={`/projets/${item.projectId}/sessions/${item.sessionId}`}>

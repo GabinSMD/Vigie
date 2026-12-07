@@ -130,7 +130,7 @@ export function Session() {
       <div className="footer-actions">
         <ActionButton
           live={live}
-          ready={!over}
+          ready
           className="btn pri big full"
           disabled={live && over}
           describedBy={live && over ? 'consigne-off' : undefined}

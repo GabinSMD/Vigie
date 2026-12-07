@@ -39,5 +39,12 @@ describe('migration 0002 (consignes)', () => {
     expect(() => insert('ord_X3', 'consigne', 'd3', 'session_1', 'a')).toThrow();
     expect(() => insert('ord_X4', 'relancer', null, 'session_1', 'a')).toThrow();
     expect(() => insert('ord_X5', 'repondre', 'd4', 'session_1', null)).toThrow();
+    // Une consigne ne porte ni question ni libellé d'option.
+    expect(() =>
+      db
+        .prepare(`INSERT INTO ordres (id, type, created_at, expires_at, by, project_id, question, target, option_label, text, status, session_id)
+                  VALUES ('ord_X6', 'consigne', 't', 't', 'gabin', 'vigie', 'Q', '{}', 'Oui', 'a', 'en_attente', 'session_1')`)
+        .run(),
+    ).toThrow();
   });
 });

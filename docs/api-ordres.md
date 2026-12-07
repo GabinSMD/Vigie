@@ -159,7 +159,7 @@ Mêmes contrôles d'identité, de CSRF et d'adresse que pour `repondre` (§ 2). 
 
 1. corps lisible : `projectId`, `sessionId` et `text` sont des chaînes (sinon 400) ;
 2. la session est dans **l'instantané courant**, avec le même `projectId` (sinon 404 `session_inconnue`, aussi quand l'instantané manque ou est illisible) ; elle n'est ni terminée (`statusLabel` « Terminée ») ni déconnectée (sinon 422 `session_terminee`) ;
-3. le texte, après unification des fins de ligne et retrait des espaces autour : non vide (422 `texte_manquant`), 1000 caractères au plus (422 `texte_trop_long`), sans caractère de contrôle ni d'inversion de sens d'écriture (tabulation et saut de ligne permis ; 422 `controle`), sans secret (422 `secret`), sans e-mail ni téléphone (422 `donnees_personnelles`). Règles dans `src/data/consigne.ts`, partagées avec l'app ;
+3. le texte, après unification des fins de ligne et retrait des espaces autour : non vide (422 `texte_manquant`), 1000 caractères au plus (422 `texte_trop_long`), sans caractère de contrôle ni invisible : C0 et C1, U+2028 et U+2029, toute la catégorie Unicode « format » (`Cf` : largeur nulle, U+FEFF, U+00AD, sens d'écriture…) et tout le bloc des « tags » U+E0000 à U+E007F (tabulation, saut de ligne et liant U+200D entre deux emoji permis ; 422 `controle`), sans secret (422 `secret`), sans e-mail ni téléphone (422 `donnees_personnelles`). Règles dans `src/data/consigne.ts`, partagées avec l'app ;
 4. doublon : la même consigne (même texte) pour la même session moins d'une minute après la précédente est refusée (409 `consigne_en_double`). Le contrôle et l'écriture sont dans le même lot D1. Il n'y a pas de remplacement : plusieurs consignes différentes peuvent attendre ensemble ;
 5. écriture de l'ordre et du journal (`creer`, `session_id`, jamais le texte).
 
@@ -182,7 +182,7 @@ Un refus ne crée rien et n'écrit rien au journal. Réponse **201** :
 }
 ```
 
-Expiration (§ 5, D10), statuts, `PATCH` du pilote et ordre abandonné : exactement comme `repondre`. Une consigne `fait` ne peut plus passer à `pris` (409) : elle n'est jamais rejouée.
+Expiration (§ 5, D10), statuts, `PATCH` du pilote et ordre abandonné : exactement comme `repondre`, sauf la raison d'un abandon : « Le pilote l'a prise sans la terminer : elle a peut-être été transmise. Vérifie la session avant de la renvoyer. ». Les filtres de secrets et de données personnelles lisent aussi la forme NFKC du texte. Une consigne `fait` ne peut plus passer à `pris` (409) : elle n'est jamais rejouée.
 
 ### Transmission (relais ou pilote)
 

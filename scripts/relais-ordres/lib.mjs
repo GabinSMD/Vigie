@@ -64,7 +64,7 @@ export const isRelayable = (ordre) =>
 export const CONSIGNE_PREFIX = 'Consigne de Gabin envoyée depuis Vigie : ';
 /** Même limite que `CONSIGNE_MAX` dans `src/data/consigne.ts`. */
 export const CONSIGNE_MAX = 1000;
-const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u2028\u2029\u{E0000}-\u{E007F}]|(?!\u200D)\p{Cf}|(?<!\p{Extended_Pictographic}\uFE0F?)\u200D|\u200D(?!\p{Extended_Pictographic})/u;
 
 /**
  * Seconde vérification d'une consigne avant l'envoi, comme le Worker : vide, trop longue, caractère de contrôle,
@@ -76,7 +76,9 @@ export const consigneIsSendable = (text, { looksLikeSecret, hasPersonalData }) =
   [...text].length <= CONSIGNE_MAX &&
   !CONTROL.test(text) &&
   !looksLikeSecret(text) &&
-  !hasPersonalData(text);
+  !looksLikeSecret(text.normalize('NFKC')) &&
+  !hasPersonalData(text) &&
+  !hasPersonalData(text.normalize('NFKC'));
 
 /** Message d'une consigne : la phrase fixe, puis le texte tel quel. Rien n'est reformulé ni ajouté. */
 export const buildConsigneMessage = (ordre) => `${CONSIGNE_PREFIX}${ordre.text}`;
@@ -144,7 +146,9 @@ export const RESULTS = {
  *
  * Une consigne n'a pas de repli : session archivée ou introuvable → `refuse`, jamais un commentaire sur une issue.
  */
-export async function runPass({ api, send, comment, looksLikeSecret, hasPersonalData = () => false, projets, log, dryRun = false }) {
+export async function runPass({ api, send, comment, looksLikeSecret, hasPersonalData, projets, log, dryRun = false }) {
+  // Aucun filtre par défaut : un appelant qui l'oublie ne doit pas désactiver la vérification des consignes.
+  if (typeof looksLikeSecret !== 'function' || typeof hasPersonalData !== 'function') throw new Error('filtres manquants (looksLikeSecret, hasPersonalData)');
   const summary = { seen: 0, sent: 0, posted: 0, refused: 0, skipped: 0, errors: 0 };
   const ordres = await api.list();
   summary.seen = ordres.length;

@@ -25,7 +25,8 @@ CREATE TABLE ordres_v2 (
   session_id TEXT,
   CHECK (
     (type = 'repondre' AND decision_id IS NOT NULL AND question IS NOT NULL AND option_id IS NOT NULL AND option_label IS NOT NULL AND session_id IS NULL)
-    OR (type = 'consigne' AND session_id IS NOT NULL AND text IS NOT NULL AND decision_id IS NULL AND option_id IS NULL)
+    OR (type = 'consigne' AND session_id IS NOT NULL AND text IS NOT NULL
+        AND decision_id IS NULL AND question IS NULL AND option_id IS NULL AND option_label IS NULL)
   )
 );
 
