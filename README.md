@@ -38,6 +38,7 @@ Sans configuration, l'app utilise les données fictives. Avec `VITE_API_URL` (`/
 - Conception : [`docs/conception-donnees-reelles.md`](docs/conception-donnees-reelles.md)
 - Format de l'instantané : [`docs/instantane-sessions.md`](docs/instantane-sessions.md)
 - Mise en route (GitHub App, KV, Access, déploiement) : `npm run mise-en-route` depuis ton Mac, guide dans [`docs/mise-en-route.md`](docs/mise-en-route.md)
+- Déploiement : automatique après chaque fusion sur `main` (job `deploy` de la CI, une fois les tests verts : migrations D1, puis `wrangler deploy`, puis vérification). Relancer : *Actions* → *CI* → **Run workflow** sur `main`. Revenir en arrière : `cd worker && npx wrangler rollback`. Une migration de base ne se défait pas. Détails : [`docs/mise-en-route.md`](docs/mise-en-route.md)
 - Projets suivis : [`config/projets.json`](config/projets.json) · tests du Worker : `cd worker && npm test`
 
 ## Règles de conception tenues dans le code
