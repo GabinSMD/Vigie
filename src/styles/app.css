@@ -25,6 +25,9 @@ a { color: var(--accent); }
 .body { flex: 1; padding: 0 16px 16px; display: flex; flex-direction: column; gap: 12px; }
 .footer-actions { position: sticky; bottom: calc(76px + env(safe-area-inset-bottom)); padding: 8px 16px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--surface-base); }
 
+.sec { display: flex; flex-direction: column; gap: 12px; }
+.sec.mt { margin-top: 8px; }
+
 .h1 { font: 700 28px/32px var(--font-sans); margin: 0; }
 .h2 { font: 700 20px/26px var(--font-sans); margin: 0; }
 .k { font: 700 13px/16px var(--font-sans); letter-spacing: .02em; color: var(--ink-muted); }
@@ -55,9 +58,9 @@ a { color: var(--accent); }
 .wrap { flex-wrap: wrap; }
 
 /* Cartes et lignes */
-.card { background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); padding: 16px; display: flex; flex-direction: column; gap: 8px; color: var(--ink); text-align: left; text-decoration: none; }
-a.card:hover { border-color: var(--border-strong); }
-.ar { background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); padding: 12px 12px 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+.card { background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); padding: 16px; display: flex; flex-direction: column; gap: 8px; color: var(--ink); text-align: left; text-decoration: none; }
+a.card:hover { border-color: var(--accent); }
+.ar { background: var(--surface-raised); border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-shadow: var(--shadow-card); padding: 12px 12px 12px 16px; display: flex; flex-direction: column; gap: 6px; }
 .ar .go { display: flex; gap: 8px; margin-top: 4px; }
 .ar .go > * { flex: 1; min-height: 44px; font-size: 16px; }
 .ar.urgent { border: 2px solid var(--blocked); }
@@ -214,7 +217,14 @@ button.li[aria-pressed="true"] { background: var(--accent-soft); box-shadow: ins
   .tabbar { order: -1; position: sticky; top: 0; height: 100dvh; width: 232px; flex: none; display: flex; flex-direction: column; gap: 6px; border-top: 0; border-left: 0; border-right: 1px solid var(--border-subtle); padding: 20px 12px; }
   .tab { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 0 14px; min-height: 48px; font-size: 16px; }
   .tab .cnt { position: static; margin-left: auto; }
-  .main { max-width: 880px; padding: 8px 16px; }
+  .main { padding: 8px 24px 24px; }
+  /* Écrans de liste : toute la largeur, cartes en colonnes ; le reste (titres, listes, encadrés) prend la ligne. */
+  .body.cols, .body.cols .sec { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); align-items: start; align-content: start; gap: 16px; }
+  .body.cols > :not(.card, .ar, .sec), .body.cols .sec > :not(.card, .ar), .body.cols > .sec { grid-column: 1 / -1; }
+  .body.cols > .span { grid-column: 1 / -1; }
+  /* Formulaires et détails : une colonne lisible. */
+  .body:not(.cols) { max-width: 880px; }
+  .seg { max-width: 640px; }
   .footer-actions { bottom: 0; }
   .toast { bottom: 24px; }
 }
