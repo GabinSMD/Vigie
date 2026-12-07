@@ -178,6 +178,51 @@ describe('GET /api/sessions', () => {
     expect(logs).toEqual(['sessions: données personnelles retirées de 3 champs de l\'instantané']);
   });
 
+  it('garde les entrées valides de pullRequests et ignore les autres sans rejeter l\'instantané', async () => {
+    const valid = { repo: 'GabinSMD/souhaits', number: 22, handledBy: 'pilote', reason: 'Dependabot mineure : le pilote la fusionne.' };
+    const waiting = { repo: 'GabinSMD/souhaits', number: 11, handledBy: 'attente', reason: 'Tu as décidé d\'attendre la version stable.' };
+    const withPrs = {
+      ...snapshot,
+      pullRequests: [
+        valid,
+        waiting,
+        { ...valid, number: 23, handledBy: 'gabin' },
+        { ...valid, number: 24, reason: 'x'.repeat(121) },
+        { ...valid, number: '25' },
+        { ...valid, number: 26, repo: 'souhaits' },
+        { ...valid, number: 27, reason: '' },
+        { ...valid, number: 28, reason: 'jeton ghp_0123456789abcdefghijABCDEFGHIJ012345' },
+        { ...valid },
+        null,
+        'texte',
+      ],
+    };
+    const logs: string[] = [];
+    const response = await handle(get('/api/sessions'), makeEnv(JSON.stringify(withPrs)), { fetch: fakeGithub().fetch, projets, now: () => NOW, log: (line) => logs.push(line) });
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { snapshot: { sessions: unknown[]; pullRequests: unknown[] } };
+    expect(body.snapshot.sessions).toEqual([]);
+    expect(body.snapshot.pullRequests).toEqual([valid, waiting]);
+    expect(logs).toEqual(["sessions: 9 entrée(s) de pullRequests ignorée(s) dans l'instantané"]);
+    expect(logs.join()).not.toContain('ghp_');
+  });
+
+  it('accepte une raison de 120 caractères et retire les données personnelles de la raison', async () => {
+    const long = { repo: 'GabinSMD/Vigie', number: 1, handledBy: 'pilote', reason: 'é'.repeat(120) };
+    const phone = { repo: 'GabinSMD/Vigie', number: 2, handledBy: 'attente', reason: 'Rappeler le 06 12 34 56 78' };
+    const response = await handle(get('/api/sessions'), makeEnv(JSON.stringify({ ...snapshot, pullRequests: [long, phone] })), { fetch: fakeGithub().fetch, projets, now: () => NOW });
+    const body = (await response.json()) as { snapshot: { sessions: unknown[]; pullRequests: unknown[] } };
+    expect(body.snapshot.pullRequests).toEqual([long, { ...phone, reason: 'Rappeler le [retiré]' }]);
+  });
+
+  it('retire un champ pullRequests qui n\'est pas une liste, et laisse l\'instantané sans le champ inchangé', async () => {
+    const bad = await handle(get('/api/sessions'), makeEnv(JSON.stringify({ ...snapshot, pullRequests: { repo: 'x' } })), { fetch: fakeGithub().fetch, projets, now: () => NOW });
+    expect(bad.status).toBe(200);
+    expect(((await bad.json()) as { snapshot: unknown }).snapshot).toEqual(snapshot);
+    const none = await handle(get('/api/sessions'), makeEnv(JSON.stringify(snapshot)), { fetch: fakeGithub().fetch, projets, now: () => NOW });
+    expect(((await none.json()) as { snapshot: unknown }).snapshot).not.toHaveProperty('pullRequests');
+  });
+
   it('refuse un instantané illisible', async () => {
     for (const bad of ['{pas du json', JSON.stringify({ version: 2, sessions: [] })]) {
       const response = await handle(get('/api/sessions'), makeEnv(bad), { fetch: fakeGithub().fetch, projets, now: () => NOW });
