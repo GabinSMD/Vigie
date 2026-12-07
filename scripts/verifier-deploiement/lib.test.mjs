@@ -15,6 +15,12 @@ describe('parseDeployments', () => {
     expect(parseDeployments(text).map((d) => d.id)).toEqual(['a']);
   });
 
+  it('lit directement un tableau JSON, même si une ligne de préfixe commence par « [ »', () => {
+    const json = JSON.stringify([dep('a', '2026-12-01T10:00:00Z')]);
+    expect(parseDeployments(json).map((d) => d.id)).toEqual(['a']);
+    expect(parseDeployments(`[wrangler] note\n${json}`).map((d) => d.id)).toEqual(['a']);
+  });
+
   it('accepte une liste vide (premier déploiement)', () => {
     expect(parseDeployments('[]')).toEqual([]);
   });

@@ -5,16 +5,20 @@
 
 /** Lit la sortie de `wrangler deployments list --json` (tableau JSON, parfois précédé de lignes de wrangler). */
 export function parseDeployments(text) {
-  const start = text.search(/^\s*\[/m);
-  if (start === -1) throw new Error('Sortie de « wrangler deployments list --json » illisible : pas de tableau JSON.');
-  let list;
-  try {
-    list = JSON.parse(text.slice(start));
-  } catch {
-    throw new Error('Sortie de « wrangler deployments list --json » illisible : JSON invalide.');
+  // D'abord la sortie entière (cas de wrangler 4.164.0, sans bannière en --json), puis chaque ligne qui commence
+  // par « [ » comme début possible du tableau, au cas où une ligne de préfixe s'y ajouterait.
+  const starts = [0];
+  for (const match of text.matchAll(/^[ \t]*\[/gm)) starts.push(match.index);
+  for (const start of starts) {
+    let list;
+    try {
+      list = JSON.parse(text.slice(start));
+    } catch {
+      continue;
+    }
+    if (Array.isArray(list)) return list;
   }
-  if (!Array.isArray(list)) throw new Error('Sortie de « wrangler deployments list --json » inattendue : pas un tableau.');
-  return list;
+  throw new Error('Sortie de « wrangler deployments list --json » illisible : pas de tableau JSON valide.');
 }
 
 /** Le déploiement le plus récent (par date de création), ou null s'il n'y en a aucun. */
