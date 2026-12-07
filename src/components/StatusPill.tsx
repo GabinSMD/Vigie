@@ -7,6 +7,9 @@ const defaultLabel: Record<Status, string | undefined> = {
   neutre: undefined,
 };
 
+/** Libellé affiché quand une pastille neutre arrive sans mot. */
+const FALLBACK_LABEL = 'État inconnu';
+
 const className: Record<Status, string> = {
   ok: 'pill p-ok',
   attention: 'pill p-att',
@@ -63,8 +66,14 @@ interface Props {
 
 /** Pastille d'état : couleur + icône + mot, jamais la couleur seule. */
 export function StatusPill({ status, label, role, glyph }: Props) {
-  const text = label ?? defaultLabel[status];
-  if (!text) throw new Error('StatusPill neutre : le libellé est obligatoire.');
+  let text = label?.trim() || defaultLabel[status];
+  if (!text) {
+    /* Pas d'erreur levée : elle viderait tout l'écran. Repli visible, avertissement hors production. */
+    if (import.meta.env.DEV || import.meta.env.MODE === 'test') {
+      console.warn(`StatusPill ${status} : le libellé est obligatoire.`);
+    }
+    text = FALLBACK_LABEL;
+  }
   return (
     <span className={className[status]} data-status={status} role={role}>
       {glyph === 'sent' ? <SentGlyph /> : <StatusGlyph status={status} />}
