@@ -3,7 +3,7 @@ import type { ApiProject, ApiPullRequest, Decision, DecisionsResponse, ProjetsRe
 import { IMPLICIT_OPTIONS } from './decision';
 import { toDecisionItem } from './decisionState';
 import type { SnapshotDeliverable, SnapshotQuestion, SnapshotSession } from './snapshot';
-import type { ActionItem, Project, PullRequest, Session, Status } from './types';
+import type { ActionItem, HandledPr, Project, PullRequest, Session, Status } from './types';
 
 /** Ensemble de données que lit l'app, venu de `mock.ts` ou de l'API. */
 export interface DataSet {
@@ -12,6 +12,8 @@ export interface DataSet {
   sessions: Session[];
   pullRequests: PullRequest[];
   actionItems: ActionItem[];
+  /** PR hors de « À valider » : le pilote s'en occupe ou Gabin a décidé d'attendre. Vide sans `pullRequests` dans l'instantané. */
+  handledPrs: HandledPr[];
   /** Date ISO de l'instantané des sessions ; null en données fictives ou si le pilote n'a rien écrit. */
   snapshotAt: string | null;
   loading: boolean;
@@ -143,13 +145,25 @@ export function buildLiveData(
     disconnected: s.disconnected ? { lastSeen: relativeFr(s.disconnected.lastSeen, now) } : undefined,
   }));
 
+  /* PR prises en charge (instantané `pullRequests`) : clé « owner/repo#numéro », en minuscules. */
+  const handledEntries = new Map((snap?.pullRequests ?? []).map((e) => [`${e.repo.toLowerCase()}#${e.number}`, e]));
+  const handledPrs: HandledPr[] = [];
+  const handledIds = new Set<string>();
+
   const pullRequests: PullRequest[] = [];
   const projects: Project[] = projets.projects.map((p) => {
     const own = sessions.filter((s) => s.projectId === p.id);
     const prs = p.pullRequests.map((pr) => mapPr(p, pr, sessions));
     pullRequests.push(...prs);
+    for (const pr of p.pullRequests) {
+      const entry = handledEntries.get(`${p.owner.toLowerCase()}/${p.repo.toLowerCase()}#${pr.number}`);
+      if (!entry) continue;
+      const id = `pr-${p.id}-#${pr.number}`;
+      handledIds.add(id);
+      handledPrs.push({ id, projectId: p.id, prNumber: `#${pr.number}`, title: pr.title, handledBy: entry.handledBy, reason: entry.reason });
+    }
     const blocked = p.error || own.some((s) => s.disconnected || s.status === 'bloque') || prs.some((pr) => pr.status === 'bloque');
-    const attention = own.some((s) => s.waitingFor) || prs.some((pr) => pr.status === 'ok' || pr.status === 'attention');
+    const attention = own.some((s) => s.waitingFor) || prs.some((pr) => (pr.status === 'ok' || pr.status === 'attention') && !handledIds.has(`pr-${p.id}-${pr.number}`));
     const status: Status = blocked ? 'bloque' : attention ? 'attention' : 'neutre';
     return {
       id: p.id,
@@ -190,10 +204,11 @@ export function buildLiveData(
     if (!actionItems.some((i) => i.id === item.id)) actionItems.push(item);
   }
   for (const pr of pullRequests) {
-    if (pr.status === 'ok') {
+    const id = `pr-${pr.projectId}-${pr.number}`;
+    if (pr.status === 'ok' && !handledIds.has(id)) {
       actionItems.push({ kind: 'pr', id: `pr-${pr.projectId}-${pr.number}`, projectId: pr.projectId, prNumber: pr.number, title: pr.title, detail: 'Prête à fusionner · pas en brouillon' });
     }
   }
 
-  return { mode: 'live', projects, sessions, pullRequests, actionItems, snapshotAt: sessionsResponse.snapshotAt, loading: false, error: null };
+  return { mode: 'live', projects, sessions, pullRequests, actionItems, handledPrs, snapshotAt: sessionsResponse.snapshotAt, loading: false, error: null };
 }

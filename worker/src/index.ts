@@ -1,5 +1,5 @@
 import type { DecisionsResponse, OrdreResponse, OrdresResponse, OrdreStatus, ProjetsResponse, SessionsResponse } from '../../src/data/api';
-import type { SessionSnapshot } from '../../src/data/snapshot';
+import { sanitizeSnapshotPullRequests, type SessionSnapshot } from '../../src/data/snapshot';
 import config from '../../config/projets.json';
 import { redactPersonalDataDeep } from '../../src/data/personalData';
 import { sameSecret, verifyAccess, type AccessEnv, type AccessIdentity } from './access';
@@ -58,7 +58,7 @@ const defaults = (): Deps => ({
 });
 
 /** Instantané écrit par le pilote : null s'il n'existe pas encore, `invalid` s'il est illisible. */
-async function readSnapshot(env: Env): Promise<SessionSnapshot | null | 'invalid'> {
+async function readSnapshot(env: Env, log: Log = () => {}): Promise<SessionSnapshot | null | 'invalid'> {
   const raw = await env.VIGIE_SNAPSHOT.get(SNAPSHOT_KEY);
   if (raw === null) return null;
   let snapshot: SessionSnapshot;
@@ -68,12 +68,15 @@ async function readSnapshot(env: Env): Promise<SessionSnapshot | null | 'invalid
     return 'invalid';
   }
   if (snapshot?.version !== 1 || !Array.isArray(snapshot.sessions) || typeof snapshot.generatedAt !== 'string') return 'invalid';
-  return snapshot;
+  // `pullRequests` (issue #93) : une entrée invalide est ignorée, sans rejeter l'instantané. Le journal compte, sans recopier.
+  const { snapshot: clean, dropped } = sanitizeSnapshotPullRequests(snapshot);
+  if (dropped > 0) log(`sessions: ${dropped} entrée(s) de pullRequests ignorée(s) dans l'instantané`);
+  return clean;
 }
 
 async function loadDecisions(env: Env, deps: Deps, projets: ProjetConfig[]): Promise<DecisionsResponse> {
   const log = deps.log ?? (() => {});
-  let snapshot = await readSnapshot(env);
+  let snapshot = await readSnapshot(env, log);
   if (snapshot === 'invalid') {
     log('decisions: instantané illisible, questions des sessions ignorées');
     snapshot = null;
@@ -230,7 +233,7 @@ export async function handle(request: Request, env: Env, deps: Deps = defaults()
   }
 
   if (pathname === '/api/sessions') {
-    const read = await readSnapshot(env);
+    const read = await readSnapshot(env, deps.log);
     if (read === 'invalid') return json({ error: 'snapshot_invalid' }, 502);
     // Seconde ligne après le pilote : pas d'adresse e-mail ni de numéro de téléphone (docs/instantane-sessions.md).
     const { value: snapshot, count } = redactPersonalDataDeep(read);

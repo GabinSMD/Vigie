@@ -83,6 +83,17 @@ export interface Project {
 }
 
 /** Une ligne de la file « À faire par toi ». */
+/** PR ouverte dont le pilote s'occupe, ou que Gabin a décidé d'attendre (instantané `pullRequests`, issue #93). */
+export interface HandledPr {
+  id: string;
+  projectId: string;
+  prNumber: string;
+  title: string;
+  handledBy: 'pilote' | 'attente';
+  /** Raison rédigée par le pilote, affichée telle quelle (texte échappé par React). */
+  reason: string;
+}
+
 export type ActionItem =
   | { kind: 'blocage'; id: string; projectId: string; sessionId: string; title: string; detail: string }
   | { kind: 'session'; id: string; projectId: string; sessionId: string; title: string }
