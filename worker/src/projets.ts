@@ -1,4 +1,4 @@
-import type { ApiCheck, ApiIssue, ApiProject, ApiPullRequest, CiState, ProjetsResponse } from '../../src/data/api';
+import type { ApiCheck, ApiIssue, ApiProject, ApiPullRequest, CiState, MergeState, ProjetsResponse } from '../../src/data/api';
 import { errorCode, type GithubClient } from './github';
 
 export interface ProjetConfig {
@@ -38,7 +38,7 @@ const PROJECT_QUERY = `query Projet($owner: String!, $repo: String!) {
     url
     defaultBranchRef { name }
     pullRequests(states: OPEN, first: 30, orderBy: { field: CREATED_AT, direction: DESC }) {
-      nodes { number title isDraft url baseRefName headCommit: commits(last: 1) { nodes { commit { ...CommitChecks } } } }
+      nodes { number title isDraft url baseRefName mergeStateStatus headCommit: commits(last: 1) { nodes { commit { ...CommitChecks } } } }
     }
     issues(states: OPEN, first: 50, orderBy: { field: CREATED_AT, direction: DESC }) {
       nodes { number title url }
@@ -58,6 +58,7 @@ interface GqlProject {
         isDraft: boolean;
         url: string;
         baseRefName: string;
+        mergeStateStatus: string;
         headCommit: { nodes: ({ commit: GqlCommitChecks } | null)[] };
       } | null)[];
     };
@@ -71,6 +72,19 @@ const OK = new Set(['success', 'neutral', 'skipped']);
 export function checkState(run: { status: string; conclusion: string | null }): CiState {
   if (run.status !== 'completed') return 'pending';
   return run.conclusion && OK.has(run.conclusion) ? 'success' : 'failure';
+}
+
+const MERGE_STATES = new Set<string>(['clean', 'blocked', 'dirty', 'behind', 'unstable', 'unknown']);
+
+/**
+ * État de fusion d'une PR hors brouillon (`mergeStateStatus` de GraphQL, le `mergeable_state` du REST).
+ * `has_hooks` est fusionnable : « clean ». Brouillon ou état inconnu de Vigie : `undefined`.
+ */
+export function mergeState(status: string, draft: boolean): MergeState | undefined {
+  if (draft) return undefined;
+  const s = status.toLowerCase();
+  if (s === 'has_hooks') return 'clean';
+  return MERGE_STATES.has(s) ? (s as MergeState) : undefined;
 }
 
 /** CI globale : un échec l'emporte, puis un check en cours ; sans check, « none ». */
@@ -88,7 +102,17 @@ async function readProject(gh: GithubClient, p: ProjetConfig): Promise<ApiProjec
   const pullRequests: ApiPullRequest[] = repo.pullRequests.nodes.flatMap((pr) => {
     if (!pr) return [];
     const checks = commitChecks(pr.headCommit.nodes[0]?.commit);
-    return [{ number: pr.number, title: pr.title, draft: pr.isDraft, url: pr.url, baseRef: pr.baseRefName, ci: overallCi(checks), checks }];
+    const merge = mergeState(pr.mergeStateStatus, pr.isDraft);
+    return [{
+      number: pr.number,
+      title: pr.title,
+      draft: pr.isDraft,
+      url: pr.url,
+      baseRef: pr.baseRefName,
+      ci: overallCi(checks),
+      checks,
+      ...(merge ? { mergeState: merge } : {}),
+    }];
   });
   const issues: ApiIssue[] = repo.issues.nodes.flatMap((i) => (i ? [{ number: i.number, title: i.title, url: i.url }] : []));
   return {

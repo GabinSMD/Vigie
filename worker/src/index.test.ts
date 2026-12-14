@@ -115,6 +115,39 @@ describe('GET /api/projets', () => {
   });
 });
 
+describe('GET /api/projets : état de fusion (issue #95)', () => {
+  const vigie = [{ id: 'vigie', owner: 'GabinSMD', repo: 'Vigie', nom: 'Vigie' }];
+  const read = async (pulls: Record<string, unknown>[]) => {
+    const gh = fake({ 'GabinSMD/Vigie': { pulls } });
+    const response = await handle(get('/api/projets'), makeEnv(), { fetch: gh.fetch, projets: vigie, now: () => NOW });
+    const body = (await response.json()) as import('../../src/data/api').ProjetsResponse;
+    return { prs: body.projects[0]!.pullRequests, calls: gh.calls };
+  };
+  const pull = (number: number, mergeable_state: string, draft = false) => ({ ...vigiePull(number, `PR ${number}`, draft, `s${number}`), mergeable_state });
+
+  it.each(['clean', 'blocked', 'dirty', 'behind', 'unstable', 'unknown'] as const)('expose « %s » dans mergeState', async (state) => {
+    const { prs } = await read([pull(1, state)]);
+    expect(prs[0]!.mergeState).toBe(state);
+  });
+
+  it('has_hooks est fusionnable : « clean »', async () => {
+    expect((await read([pull(1, 'has_hooks')])).prs[0]!.mergeState).toBe('clean');
+  });
+
+  it('un brouillon ou un état inconnu de Vigie : pas de mergeState', async () => {
+    const { prs } = await read([pull(1, 'blocked', true), pull(2, 'nouvel_etat')]);
+    expect(prs[0]).not.toHaveProperty('mergeState');
+    expect(prs[1]).not.toHaveProperty('mergeState');
+  });
+
+  it('lu dans la même requête : une seule lecture GitHub, quel que soit le nombre de PR', async () => {
+    const { calls } = await read([pull(1, 'blocked'), pull(2, 'dirty'), pull(3, 'behind')]);
+    const graphql = calls.filter((c) => c.url.endsWith('/graphql'));
+    expect(graphql).toHaveLength(1);
+    expect(graphql[0]!.query).toMatch(/mergeStateStatus/);
+  });
+});
+
 describe('GET /api/projets : nombre de sous-requêtes', () => {
   // Offre gratuite de Cloudflare Workers : 50 sous-requêtes par appel. Une lecture par PR ouverte
   // a fait tomber l'écran le 2026-12-07 (29 PR ouvertes). Le total ne dépend plus du nombre de PR.

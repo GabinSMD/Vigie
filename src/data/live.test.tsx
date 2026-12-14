@@ -288,3 +288,47 @@ describe('projet sans rien à signaler (ni session, ni PR, ni erreur)', () => {
     expect(screen.getByText('Rien à signaler')).toBeInTheDocument();
   });
 });
+
+describe('PR prête mais bloquée côté GitHub (issue #95)', () => {
+  const project = (mergeState?: string): ProjetsResponse => ({
+    generatedAt: NOW.toISOString(),
+    projects: [
+      {
+        id: 'vigie',
+        owner: 'GabinSMD',
+        repo: 'Vigie',
+        name: 'Vigie',
+        url: 'https://github.com/GabinSMD/Vigie',
+        defaultBranch: 'main',
+        pullRequests: [
+          {
+            number: 92,
+            title: 'Bloquée',
+            draft: false,
+            url: 'https://github.com/GabinSMD/Vigie/pull/92',
+            baseRef: 'main',
+            ci: 'success',
+            checks: [{ name: 'Tests', state: 'success' }],
+            ...(mergeState ? { mergeState: mergeState as never } : {}),
+          },
+        ],
+        issues: [],
+      },
+    ],
+  });
+  const prItem = (mergeState?: string) =>
+    buildLiveData(project(mergeState), { snapshotAt: null, snapshot: null }, NOW).actionItems.find((i) => i.id === 'pr-vigie-#92');
+
+  it.each([
+    ['blocked', 'Bloquée par une règle de la branche'],
+    ['dirty', 'Conflit avec la branche cible'],
+    ['behind', 'En retard sur la branche cible'],
+    ['clean', 'Prête à fusionner · pas en brouillon'],
+    ['unstable', 'Prête à fusionner · pas en brouillon'],
+    ['unknown', 'Prête à fusionner · pas en brouillon'],
+    [undefined, 'Prête à fusionner · pas en brouillon'],
+  ])('mergeState %s ⇒ « %s »', (state, expected) => {
+    const item = prItem(state);
+    expect(item?.kind === 'pr' && item.detail).toBe(expected);
+  });
+});

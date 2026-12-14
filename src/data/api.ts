@@ -17,7 +17,12 @@ export interface ApiPullRequest {
   baseRef: string;
   ci: CiState;
   checks: ApiCheck[];
+  /** État de fusion calculé par GitHub ; absent pour un brouillon ou un état que Vigie ne connaît pas. */
+  mergeState?: MergeState;
 }
+
+/** `mergeable_state` de GitHub, en minuscules (`has_hooks` compte comme `clean`). */
+export type MergeState = 'clean' | 'blocked' | 'dirty' | 'behind' | 'unstable' | 'unknown';
 
 export interface ApiIssue {
   number: number;
