@@ -16,6 +16,7 @@ import {
   parseArgs,
   parseSendResult,
   readConfig,
+  retryOnce,
   runPass,
 } from './lib.mjs';
 
@@ -387,5 +388,44 @@ describe('relais : consignes', () => {
       expect(note.length).toBeLessThanOrEqual(200);
       expect(looksLikeSecret(note)).toBe(false);
     }
+  });
+});
+
+describe('nouvelle tentative de lecture', () => {
+  const failing = (...errors) => {
+    const calls = { n: 0, pauses: [] };
+    const fn = async () => {
+      const error = errors[calls.n++];
+      if (error) throw error;
+      return ['ordre'];
+    };
+    const sleep = async (ms) => calls.pauses.push(ms);
+    return { calls, fn, sleep };
+  };
+  const named = (name) => Object.assign(new Error(name), { name });
+
+  it("rend le premier résultat sans attendre quand tout va bien", async () => {
+    const { calls, fn, sleep } = failing();
+    await expect(retryOnce(fn, { sleep })).resolves.toEqual(['ordre']);
+    expect(calls).toEqual({ n: 1, pauses: [] });
+  });
+
+  it.each(['TimeoutError', 'TypeError'])('réessaie une fois après une pause sur %s', async (name) => {
+    const { calls, fn, sleep } = failing(named(name));
+    await expect(retryOnce(fn, { sleep })).resolves.toEqual(['ordre']);
+    expect(calls.n).toBe(2);
+    expect(calls.pauses).toEqual([3000]);
+  });
+
+  it("abandonne si la seconde tentative échoue aussi", async () => {
+    const { calls, fn, sleep } = failing(named('TimeoutError'), named('TimeoutError'));
+    await expect(retryOnce(fn, { sleep })).rejects.toThrow('TimeoutError');
+    expect(calls.n).toBe(2);
+  });
+
+  it("ne réessaie pas une réponse HTTP d'erreur", async () => {
+    const { calls, fn, sleep } = failing(new Error('lecture de la file refusée (503)'));
+    await expect(retryOnce(fn, { sleep })).rejects.toThrow('(503)');
+    expect(calls).toEqual({ n: 1, pauses: [] });
   });
 });

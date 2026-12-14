@@ -9,6 +9,25 @@ export const nodeIsRecentEnough = (version) => {
   return major > NODE_MIN[0] || (major === NODE_MIN[0] && minor >= NODE_MIN[1]);
 };
 
+/** Pause avant la seconde tentative de lecture de la file. */
+export const RETRY_PAUSE = 3_000;
+
+/**
+ * Lance `fn`, et une seconde fois après `pause` si la première a expiré (`TimeoutError`) ou n'a pas atteint le Worker
+ * (`TypeError` de `fetch` : réseau, DNS, redirection refusée). Une réponse HTTP d'erreur n'est pas retentée.
+ * Réservé à la lecture de la file : un `PATCH` déjà appliqué par le Worker mais dont la réponse s'est perdue
+ * reviendrait en 409, et l'ordre resterait `pris` sans être transmis.
+ */
+export async function retryOnce(fn, { pause = RETRY_PAUSE, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  try {
+    return await fn();
+  } catch (error) {
+    if (error?.name !== 'TimeoutError' && error?.name !== 'TypeError') throw error;
+    await sleep(pause);
+    return fn();
+  }
+}
+
 /** Analyse les options de la ligne de commande. */
 export function parseArgs(argv) {
   const options = { dryRun: false, help: false };
