@@ -66,6 +66,8 @@ function projet(full: string, repo: FakeRepo) {
           isDraft: pr.draft ?? false,
           url: pr.html_url,
           baseRefName: (pr.base as { ref?: string } | undefined)?.ref ?? 'main',
+          // Champ REST `mergeable_state` du faux dépôt ; GitHub rend DRAFT pour un brouillon.
+          mergeStateStatus: pr.draft ? 'DRAFT' : upper((pr.mergeable_state as string | undefined) ?? 'unknown'),
           headCommit: headCommit(repo, pr),
         })),
       },

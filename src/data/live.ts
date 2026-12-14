@@ -1,5 +1,5 @@
 import { relativeFr } from '../lib/format';
-import type { ApiProject, ApiPullRequest, Decision, DecisionsResponse, ProjetsResponse, SessionsResponse } from './api';
+import type { ApiProject, ApiPullRequest, Decision, MergeState, DecisionsResponse, ProjetsResponse, SessionsResponse } from './api';
 import { IMPLICIT_OPTIONS } from './decision';
 import { toDecisionItem } from './decisionState';
 import type { SnapshotDeliverable, SnapshotQuestion, SnapshotSession } from './snapshot';
@@ -52,9 +52,21 @@ function mapPr(project: ApiProject, pr: ApiPullRequest, sessions: Session[]): Pu
     checks: pr.checks.map((c) => ({ label: c.name, status: checkStatus[c.state], statusLabel: checkLabel[c.state] })),
     guards,
     draft: pr.draft,
+    ...(pr.mergeState ? { mergeState: pr.mergeState } : {}),
     url: pr.url,
   };
 }
+
+/**
+ * Ce qui manque à une PR prête côté Vigie (CI verte, pas en brouillon) pour être fusionnée sur GitHub.
+ * `blocked` couvre une approbation requise comme un check requis manquant : libellé générique.
+ */
+const READY_DETAIL = 'Prête à fusionner · pas en brouillon';
+const MERGE_DETAIL: Partial<Record<MergeState, string>> = {
+  blocked: 'Bloquée par une règle de la branche',
+  dirty: 'Conflit avec la branche cible',
+  behind: 'En retard sur la branche cible',
+};
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
@@ -216,7 +228,7 @@ export function buildLiveData(
   for (const pr of pullRequests) {
     const id = `pr-${pr.projectId}-${pr.number}`;
     if (pr.status === 'ok' && !handledIds.has(id)) {
-      actionItems.push({ kind: 'pr', id: `pr-${pr.projectId}-${pr.number}`, projectId: pr.projectId, prNumber: pr.number, title: pr.title, detail: 'Prête à fusionner · pas en brouillon' });
+      actionItems.push({ kind: 'pr', id: `pr-${pr.projectId}-${pr.number}`, projectId: pr.projectId, prNumber: pr.number, title: pr.title, detail: (pr.mergeState && MERGE_DETAIL[pr.mergeState]) ?? READY_DETAIL });
     }
   }
 

@@ -1,4 +1,4 @@
-import type { Decision } from './api';
+import type { Decision, MergeState } from './api';
 
 /** État affiché : toujours rendu avec une couleur ET une icône ET un mot. */
 export type Status = 'ok' | 'attention' | 'bloque' | 'neutre';
@@ -42,6 +42,8 @@ export interface PullRequest {
   checks: { label: string; status: Status; statusLabel: string }[];
   guards: string[];
   draft: boolean;
+  /** État de fusion GitHub (données réelles), pour dire ce qui manque à une PR prête. */
+  mergeState?: MergeState;
   /** Adresse GitHub de la PR (données réelles). */
   url?: string;
 }
