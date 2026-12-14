@@ -12,7 +12,7 @@ Ce qui ne change pas : l'état des sessions affiché dans Vigie vient toujours d
 
 ## Ce qu'il fait à chaque passage
 
-1. `GET /api/ordres?status=en_attente` (mêmes identifiants que le pilote, [`api-ordres.md`](./api-ordres.md) § 2).
+1. `GET /api/ordres?status=en_attente` (mêmes identifiants que le pilote, [`api-ordres.md`](./api-ordres.md) § 2). Si le Worker ne répond pas en 15 s, ou si le réseau coupe, il réessaie une fois après 3 s (au pire 33 s, sous la minute du minuteur). Une réponse d'erreur (4xx, 5xx) n'est pas retentée. Les `PATCH` ne sont jamais retentés : si le Worker avait appliqué le premier, le second reviendrait en 409 et l'ordre resterait `pris` sans être transmis.
 2. Il ne retient que les ordres `repondre` et `consigne` dont la cible est une **session**. Les cibles `issue`, `pr` et `dependabot` restent `en_attente` pour le pilote. Une consigne doit viser la même session dans `sessionId` et dans `target`.
 3. Pour chacun : `PATCH {status: "pris"}`. Sur 409 (expiré, voir D10 dans [`api-ordres.md`](./api-ordres.md) § 5 ; remplacé ; ou déjà pris par le pilote), il passe au suivant.
 4. Il repasse `looksLikeSecret` sur le texte. S'il ressemble à un secret : `refuse`, « Ressemble à un secret », rien n'est envoyé.

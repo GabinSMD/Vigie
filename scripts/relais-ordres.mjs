@@ -7,7 +7,7 @@
 
 import { spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { nodeIsRecentEnough, NODE_MIN, parseArgs, parseSendResult, readConfig, runPass } from './relais-ordres/lib.mjs';
+import { nodeIsRecentEnough, NODE_MIN, parseArgs, parseSendResult, readConfig, retryOnce, runPass } from './relais-ordres/lib.mjs';
 
 const HTTP_TIMEOUT = 15_000;
 const CLI_TIMEOUT = 60_000;
@@ -72,12 +72,15 @@ async function main() {
     });
 
   const api = {
-    list: async () => {
-      const response = await request('/api/ordres?status=en_attente');
-      if (!response.ok) throw new Error(`lecture de la file refusée (${response.status})`);
-      const body = await response.json();
-      return Array.isArray(body.ordres) ? body.ordres : [];
-    },
+    // Une seule nouvelle tentative, et seulement ici : relire la file ne change rien (voir retryOnce).
+    // Au pire 15 s + 3 s + 15 s, bien sous la minute du minuteur.
+    list: () =>
+      retryOnce(async () => {
+        const response = await request('/api/ordres?status=en_attente');
+        if (!response.ok) throw new Error(`lecture de la file refusée (${response.status})`);
+        const body = await response.json();
+        return Array.isArray(body.ordres) ? body.ordres : [];
+      }),
     patch: async (id, body) => {
       const response = await request(`/api/ordres/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) });
       return { status: response.status };
