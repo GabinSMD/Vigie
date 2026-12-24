@@ -5,11 +5,10 @@ import { plural } from '../lib/format';
 const tabs: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: '/', label: 'À faire', icon: 'todo', end: true },
   { to: '/projets', label: 'Projets', icon: 'projects' },
-  { to: '/lancer', label: 'Lancer', icon: 'plus' },
   { to: '/reglages', label: 'Réglages', icon: 'settings' },
 ];
 
-/** Barre d'onglets basse, 4 destinations à portée du pouce ; rail à gauche sur bureau. */
+/** Barre d'onglets basse, 3 destinations à portée du pouce ; rail à gauche sur bureau. */
 export function TabBar({ todoCount }: { todoCount: number }) {
   return (
     <nav className="tabbar" aria-label="Navigation principale">

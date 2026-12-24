@@ -50,7 +50,7 @@ export async function readSuivi(db: D1Database | undefined, config: ProjetConfig
   const configIds = new Set(config.map((p) => p.id));
   const added = depots
     .filter((d) => !configIds.has(d.id))
-    .map((d): ProjetConfig => ({ id: d.id, owner: d.owner, repo: d.repo, nom: d.nom, ...space(d) }));
+    .map((d): ProjetConfig => ({ id: d.id, owner: d.owner, repo: d.repo, nom: d.nom, ajoute: true, ...space(d) }));
   return {
     projets: [...fromConfig, ...added],
     espaces: espaces.map((e) => {

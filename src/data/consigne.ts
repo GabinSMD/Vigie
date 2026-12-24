@@ -58,6 +58,3 @@ export function consigneProblem(text: string): ConsigneProblem | null {
 /** Session terminée : le bouton de consigne ne s'affiche pas actif et le Worker refuse la consigne. */
 export const sessionIsOver = (session: Pick<SnapshotSession, 'statusLabel' | 'disconnected'>) =>
   Boolean(session.disconnected) || /^termin/i.test(session.statusLabel.trim());
-
-/** Session absente des données ou terminée : le bouton de consigne est désactivé. */
-export const consigneClosed = (session: Pick<SnapshotSession, 'statusLabel' | 'disconnected'> | undefined) => !session || sessionIsOver(session);

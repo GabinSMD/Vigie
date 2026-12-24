@@ -9,6 +9,8 @@ export interface ProjetConfig {
   nom: string;
   /** Projet Claude où le dépôt est rangé (base privée). */
   espaceId?: string;
+  /** Vient de la base et non de `config/projets.json`. */
+  ajoute?: boolean;
 }
 
 /**
@@ -190,6 +192,7 @@ async function readProject(gh: GithubClient, p: ProjetConfig, log: (line: string
   return {
     id: p.id,
     ...(p.espaceId ? { spaceId: p.espaceId } : {}),
+    ...(p.ajoute ? { removable: true } : {}),
     owner: p.owner,
     repo: p.repo,
     name: p.nom,
@@ -217,6 +220,7 @@ export async function readProjects(
         return {
           id: p.id,
           ...(p.espaceId ? { spaceId: p.espaceId } : {}),
+          ...(p.ajoute ? { removable: true } : {}),
           owner: p.owner,
           repo: p.repo,
           name: p.nom,

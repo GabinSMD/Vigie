@@ -1,5 +1,7 @@
 # API des ordres (`/api/ordres`)
 
+> L'app n'envoie plus d'ordre depuis sa refonte autour des projets Claude. La file reste en place côté Worker pour le pilote.
+
 Statut : **livrée avec le lot 4 de #22** (issue #36) ; type `consigne` ajouté par #94 (décision D16 de la [note de conception](./conception-donnees-reelles.md#9-ce-que-la-consigne-peut-et-ne-peut-pas-faire-d16)). Référence : [`specs/en-attente-de-reponse.md`](./specs/en-attente-de-reponse.md) § 4.
 Ce document décrit ce que le Worker expose. L'exécution par le pilote (§ 4.4 : `send_message`, gabarit fixe, repli sur l'issue) se code dans le dépôt du pilote, pas dans Vigie.
 

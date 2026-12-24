@@ -1,4 +1,4 @@
-import { projectUrl, threadUrl } from './threadLink';
+import { cleanProjectUrl, projectUrl, threadUrl } from './threadLink';
 
 const FIL = 'https://claude.ai/code/project/chan_01AB?thread=cmsg_01CD';
 
@@ -20,5 +20,13 @@ describe('liens vers claude.ai', () => {
     expect(projectUrl('https://claude.ai/code/project/chan_01AB')).toBe('https://claude.ai/code/project/chan_01AB');
     expect(projectUrl('javascript:alert(1)')).toBeUndefined();
     expect(projectUrl(FIL)).toBeUndefined();
+  });
+
+  it('nettoie une adresse copiée depuis le navigateur', () => {
+    const propre = 'https://claude.ai/code/project/chan_01AB';
+    expect(cleanProjectUrl(FIL)).toBe(propre);
+    expect(cleanProjectUrl(` ${propre}/?overviewTab=x#y `)).toBe(propre);
+    expect(cleanProjectUrl('https://claude.ai.example.org/code/project/chan_01AB')).toBeUndefined();
+    expect(cleanProjectUrl('pas une adresse')).toBeUndefined();
   });
 });

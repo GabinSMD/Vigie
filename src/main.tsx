@@ -1,11 +1,14 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { applyTheme, savedTheme } from './data/theme';
 import './styles/tokens.css';
 import './styles/app.css';
 
 const container = document.getElementById('root');
 if (!container) throw new Error('Élément #root introuvable.');
+
+applyTheme(savedTheme());
 
 createRoot(container).render(
   <StrictMode>

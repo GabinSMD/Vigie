@@ -9,3 +9,13 @@ export const projectUrl = (value: string | null | undefined): string | undefined
 
 /** Premier lien vers un fil dans la description d'une PR (ligne d'attribution posée par la session). */
 export const threadUrl = (body: string | null | undefined): string | undefined => THREAD_URL.exec(body ?? '')?.[0];
+
+/** Adresse d'un projet, débarrassée de ce que le navigateur y ajoute (fil ouvert, onglet, barre finale). */
+export function cleanProjectUrl(value: string): string | undefined {
+  try {
+    const { origin, pathname } = new URL(value.trim());
+    return projectUrl(origin + pathname.replace(/\/$/, ''));
+  } catch {
+    return undefined;
+  }
+}

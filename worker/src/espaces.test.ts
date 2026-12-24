@@ -33,8 +33,8 @@ describe('readSuivi', () => {
     expect(projets).toEqual([
       { id: 'vigie', owner: 'exemple', repo: 'vigie', nom: 'Vigie 2', espaceId: 'a' },
       { id: 'jeu', owner: 'exemple', repo: 'jeu', nom: 'jeu' },
-      { id: 'secret', owner: 'exemple', repo: 'secret', nom: 'Secret', espaceId: 'b' },
-      { id: 'seul', owner: 'exemple', repo: 'seul', nom: 'Seul' },
+      { id: 'secret', owner: 'exemple', repo: 'secret', nom: 'Secret', ajoute: true, espaceId: 'b' },
+      { id: 'seul', owner: 'exemple', repo: 'seul', nom: 'Seul', ajoute: true },
     ]);
   });
 

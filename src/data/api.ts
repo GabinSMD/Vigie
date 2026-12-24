@@ -58,6 +58,8 @@ export interface ApiProject {
   issues: ApiIssue[];
   /** Nombre total d'issues ouvertes. */
   issueCount?: number;
+  /** Dépôt ajouté depuis Vigie, donc absent de `config/projets.json` : il peut être retiré. */
+  removable?: boolean;
   /** Présent si la lecture GitHub de ce dépôt a échoué ; les listes sont alors vides. */
   error?: string;
 }
@@ -67,6 +69,24 @@ export interface ProjetsResponse {
   projects: ApiProject[];
   /** Dans l'ordre d'affichage. Vide tant que rien n'est rangé. */
   spaces?: ApiSpace[];
+}
+
+/**
+ * Corps de `POST /api/rangement` (docs/espaces.md) : une seule modification du rangement par requête.
+ * `spaceId: null` sort le dépôt de tout projet Claude.
+ */
+export type RangementRequest =
+  /** Sans `id` : crée le projet. `url` vide : pas d'adresse. */
+  | { action: 'enregistrer-projet'; id?: string; name: string; url: string }
+  | { action: 'supprimer-projet'; id: string }
+  /** `repo` : « compte/depot » ou l'adresse GitHub du dépôt. */
+  | { action: 'ajouter-depot'; repo: string; spaceId: string | null }
+  | { action: 'deplacer-depot'; id: string; spaceId: string | null }
+  | { action: 'retirer-depot'; id: string };
+
+/** Réponse de `POST /api/rangement` : identifiant du projet ou du dépôt touché. */
+export interface RangementResponse {
+  id: string;
 }
 
 export interface SessionsResponse {
