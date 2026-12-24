@@ -24,6 +24,7 @@ import {
   updateOrdre,
 } from './ordres';
 import { readProjects, type ProjetConfig } from './projets';
+import { ranger } from './rangement';
 
 export interface Env extends GithubEnv, AccessEnv {
   VIGIE_SNAPSHOT: KVNamespace;
@@ -253,9 +254,19 @@ async function ordres(request: Request, env: Env, deps: Deps, pathname: string):
   return json({ error: 'not_found' }, 404);
 }
 
+/** `POST /api/rangement` : toi seul peux ranger tes dépôts par projet Claude (docs/espaces.md). */
+async function rangement(request: Request, env: Env, deps: Deps): Promise<Response> {
+  if (request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+  const me = await owner(request, env, deps, true);
+  if (!me.ok) return me.response;
+  if (!env.VIGIE_DB) return json({ error: 'db_unavailable' }, 503);
+  const comptes = Object.keys(JSON.parse(env.GITHUB_INSTALLATIONS) as Record<string, number>);
+  return json(await ranger(env.VIGIE_DB, deps.projets, comptes, await readJson(request)));
+}
+
 /**
  * Routes : GET /api/projets, /api/sessions et /api/decisions (lecture) ; /api/ordres (file des ordres) et
- * GET /api/consignes (consignes d'une session, pour sa fiche), identité Access vérifiée. Tout le reste est refusé.
+ * GET /api/consignes (consignes d'une session), POST /api/rangement (projets Claude), identité Access vérifiée. Tout le reste est refusé.
  */
 export async function handle(request: Request, env: Env, deps: Deps = defaults()): Promise<Response> {
   const { pathname } = new URL(request.url);
@@ -267,6 +278,15 @@ export async function handle(request: Request, env: Env, deps: Deps = defaults()
     } catch (error) {
       if (error instanceof OrdreError) return json(error.body, error.status);
       (deps.log ?? (() => {}))('ordres: erreur interne');
+      return json({ error: 'internal' }, 500);
+    }
+  }
+  if (pathname === '/api/rangement') {
+    try {
+      return await rangement(request, env, deps);
+    } catch (error) {
+      if (error instanceof OrdreError) return json(error.body, error.status);
+      (deps.log ?? (() => {}))('rangement: erreur interne');
       return json({ error: 'internal' }, 500);
     }
   }

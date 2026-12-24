@@ -1,49 +1,105 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, vi } from 'vitest';
-import { DataProvider, useData } from './source';
+import { ReadState } from '../components/ReadState';
+import { DataProvider, STALE_MS, useData, type SaveResult } from './source';
 
-function Mode() {
-  const data = useData();
-  return <p>{data.loading ? 'chargement' : `${data.mode} ${data.projects.length}`}</p>;
+let saved: SaveResult | undefined;
+function Probe() {
+  const { loading, repos, save } = useData();
+  return (
+    <>
+      <p>{loading ? 'chargement' : `${repos.length} dépôts`}</p>
+      <button type="button" onClick={() => void save({ action: 'retirer-depot', id: 'x' }).then((r) => (saved = r))}>
+        retirer
+      </button>
+      <ReadState />
+    </>
+  );
 }
 
-const respond = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+const respond = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+const project = { id: 'x', owner: 'e', repo: 'x', name: 'x', url: '', defaultBranch: null, pullRequests: [], issues: [] };
+const ok: Record<string, () => Response> = {
+  '/api/projets': () => respond({ generatedAt: '2026-12-24T14:00:00Z', projects: [project] }),
+  '/api/sessions': () => respond({ snapshotAt: null, snapshot: null }),
+  '/api/decisions': () => respond({ generatedAt: '', snapshotAt: null, decisions: [], errors: [] }),
+};
+function start(overrides: Record<string, () => Response> = {}) {
+  const routes = { ...ok, ...overrides };
+  const fetch = vi.fn(async (url: string, _init?: RequestInit) => routes[url]!());
+  vi.stubGlobal('fetch', fetch);
+  render(<DataProvider apiUrl="/"><Probe /></DataProvider>);
+  return { fetch, routes };
+}
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  saved = undefined;
+});
 
 describe('DataProvider', () => {
   it('reste sur les données fictives sans URL d\'API, sans appel réseau', () => {
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
-    render(<DataProvider apiUrl={undefined}><Mode /></DataProvider>);
-    expect(screen.getByText(/^mock/)).toBeInTheDocument();
+    render(<DataProvider apiUrl={undefined}><Probe /></DataProvider>);
+    expect(screen.getByText('6 dépôts')).toBeInTheDocument();
     expect(fetch).not.toHaveBeenCalled();
   });
 
   it('accepte « / » : l\'API est lue sur la même origine', async () => {
-    const fetch = vi.fn(async (url: string) =>
-      url === '/api/projets'
-        ? respond({ generatedAt: '2026-11-24T14:00:00Z', projects: [] })
-        : url === '/api/decisions'
-          ? respond({ generatedAt: '2026-11-24T14:00:00Z', snapshotAt: null, decisions: [], errors: [] })
-          : respond({ snapshotAt: null, snapshot: null }),
-    );
-    vi.stubGlobal('fetch', fetch);
-    render(<DataProvider apiUrl="/"><Mode /></DataProvider>);
-    await waitFor(() => expect(screen.getByText('live 0')).toBeInTheDocument());
+    const { fetch } = start();
+    expect(await screen.findByText('1 dépôts')).toBeInTheDocument();
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/projets', '/api/sessions', '/api/decisions']);
   });
 
-  it('sans /api/decisions, le reste s\'affiche quand même', async () => {
-    const fetch = vi.fn(async (url: string) =>
-      url === '/api/projets'
-        ? respond({ generatedAt: '2026-11-24T14:00:00Z', projects: [] })
-        : url === '/api/decisions'
-          ? new Response('{}', { status: 502 })
-          : respond({ snapshotAt: null, snapshot: null }),
-    );
-    vi.stubGlobal('fetch', fetch);
-    render(<DataProvider apiUrl="/"><Mode /></DataProvider>);
-    await waitFor(() => expect(screen.getByText('live 0')).toBeInTheDocument());
+  it('sans l\'instantané ni les décisions, le reste s\'affiche et le manque est dit', async () => {
+    start({ '/api/sessions': () => respond({}, 502), '/api/decisions': () => respond({}, 502) });
+    expect(await screen.findByText('1 dépôts')).toBeInTheDocument();
+    expect(screen.getByText(/questions en attente n'ont pas pu être lues/)).toBeInTheDocument();
+  });
+
+  it('lecture impossible, puis « Réessayer »', async () => {
+    const { routes } = start({ '/api/projets': () => respond({}, 502) });
+    expect(await screen.findByText('Lecture impossible.')).toBeInTheDocument();
+    routes['/api/projets'] = ok['/api/projets']!;
+    await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
+    expect(await screen.findByText('1 dépôts')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('de retour sur l\'app, relit ce qui a vieilli et garde les données si ça échoue', async () => {
+    const { fetch, routes } = start();
+    await screen.findByText('1 dépôts');
+    const back = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')));
+    await back();
+    expect(fetch).toHaveBeenCalledTimes(3);
+    routes['/api/projets'] = () => respond({}, 502);
+    const later = Date.now() + STALE_MS + 1;
+    vi.spyOn(Date, 'now').mockReturnValue(later);
+    await back();
+    expect(await screen.findByText(/Mise à jour impossible/)).toBeInTheDocument();
+    expect(screen.getByText('1 dépôts')).toBeInTheDocument();
+  });
+
+  it('une modification part en JSON, puis tout est relu', async () => {
+    const { fetch } = start({ '/api/rangement': () => respond({ id: 'x' }) });
+    await screen.findByText('1 dépôts');
+    await userEvent.click(screen.getByRole('button', { name: 'retirer' }));
+    await waitFor(() => expect(saved).toEqual({ ok: true, id: 'x' }));
+    expect(fetch.mock.calls[3]).toEqual([
+      '/api/rangement',
+      { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{"action":"retirer-depot","id":"x"}' },
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(7);
+  });
+
+  it('une modification refusée rend le message du Worker, sans relire', async () => {
+    const { fetch } = start({ '/api/rangement': () => respond({ error: 'depot_de_base', message: 'Non.' }, 409) });
+    await screen.findByText('1 dépôts');
+    await userEvent.click(screen.getByRole('button', { name: 'retirer' }));
+    await waitFor(() => expect(saved).toEqual({ ok: false, message: 'Non.' }));
+    expect(fetch).toHaveBeenCalledTimes(4);
   });
 });

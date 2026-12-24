@@ -1,5 +1,7 @@
 # Relais des ordres : tes réponses et tes consignes en une minute
 
+> L'app n'envoie plus d'ordre depuis sa refonte autour des projets Claude. La file reste en place côté Worker pour le pilote.
+
 Statut : **script livré, pas encore installé sur penny**. Refs #38.
 
 ## Pourquoi

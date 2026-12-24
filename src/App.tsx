@@ -2,31 +2,26 @@ import { useEffect, useRef } from 'react';
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { TabBar } from './components/TabBar';
-import { Toast } from './components/Toast';
+import { pending } from './data/live';
 import { DataProvider, useData } from './data/source';
-import { StoreProvider, pendingItems, useStore, type DemoState } from './data/store';
 import { Accueil } from './screens/Accueil';
-import { Equipe } from './screens/Equipe';
-import { Lancer } from './screens/Lancer';
+import { Depot } from './screens/Depot';
+import { Espace } from './screens/Espace';
 import { NotFound } from './screens/NotFound';
-import { Projet } from './screens/Projet';
 import { Projets } from './screens/Projets';
-import { PullRequest } from './screens/PullRequest';
+import { ReglageProjet } from './screens/ReglageProjet';
 import { Reglages } from './screens/Reglages';
-import { Session } from './screens/Session';
 
 export function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<Accueil />} />
       <Route path="/projets" element={<Projets />} />
-      <Route path="/projets/:projectId" element={<Projet />} />
-      <Route path="/projets/:projectId/equipe" element={<Equipe />} />
-      <Route path="/projets/:projectId/:tab" element={<Projet />} />
-      <Route path="/projets/:projectId/sessions/:sessionId" element={<Session />} />
-      <Route path="/projets/:projectId/pr/:prNumber" element={<PullRequest />} />
-      <Route path="/lancer" element={<Lancer />} />
+      <Route path="/projets/:spaceId" element={<Espace />} />
+      <Route path="/depots/:repoId" element={<Depot />} />
+      <Route path="/depots/:repoId/:tab" element={<Depot />} />
       <Route path="/reglages" element={<Reglages />} />
+      <Route path="/reglages/projets/:spaceId" element={<ReglageProjet />} />
       <Route path="*" element={<NotFound />} />
     </Routes>
   );
@@ -34,8 +29,7 @@ export function AppRoutes() {
 
 /** Coquille : lien d'évitement, contenu, barre d'onglets. Le focus va au contenu à chaque navigation. */
 export function Shell() {
-  const { state } = useStore();
-  const { actionItems } = useData();
+  const { todo } = useData();
   const { pathname } = useLocation();
   const mainRef = useRef<HTMLElement>(null);
   const first = useRef(true);
@@ -59,20 +53,17 @@ export function Shell() {
           <AppRoutes />
         </ErrorBoundary>
       </main>
-      <TabBar todoCount={pendingItems(state, actionItems).length} />
-      <Toast />
+      <TabBar todoCount={pending(todo).length} />
     </div>
   );
 }
 
-export function App({ initialState }: { initialState?: DemoState }) {
+export function App() {
   return (
     <DataProvider>
-      <StoreProvider initial={initialState}>
-        <HashRouter>
-          <Shell />
-        </HashRouter>
-      </StoreProvider>
+      <HashRouter>
+        <Shell />
+      </HashRouter>
     </DataProvider>
   );
 }

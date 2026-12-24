@@ -1,102 +1,113 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { App } from '../App';
+import { HashRouter } from 'react-router-dom';
+import { Shell } from '../App';
+import { DataSetProvider, type SaveResult } from '../data/source';
+import type { Repo } from '../data/types';
 
-const go = (hash: string) => {
+const PROJET = 'https://claude.ai/code/project/chan_01AB';
+const repo = (id: string, rest: Partial<Repo> = {}): Repo => ({
+  id,
+  name: id,
+  fullName: `exemple/${id}`,
+  url: `https://github.com/exemple/${id}`,
+  removable: false,
+  unreadable: false,
+  pullRequests: [],
+  issues: [],
+  issueCount: 0,
+  ...rest,
+});
+
+function show(hash: string, result: SaveResult = { ok: true, id: 'neuf' }) {
   window.location.hash = hash;
-};
+  const save = vi.fn(async () => result);
+  render(
+    <DataSetProvider
+      value={{
+        spaces: [{ id: 'a', name: 'Alpha', url: PROJET }, { id: 'b', name: 'Beta' }],
+        repos: [repo('jeu', { spaceId: 'a' }), repo('outil', { spaceId: 'a', removable: true, unreadable: true })],
+        save,
+      }}
+    >
+      <HashRouter>
+        <Shell />
+      </HashRouter>
+    </DataSetProvider>,
+  );
+  return save;
+}
+
+afterEach(() => {
+  localStorage.clear();
+  delete document.documentElement.dataset.theme;
+});
 
 describe('Réglages', () => {
-  it('remplace « Bientôt » et n’a aucun bouton plein', () => {
-    go('#/reglages');
-    const { container } = render(<App />);
-    expect(screen.getByRole('heading', { level: 1, name: 'Réglages' })).toBeInTheDocument();
-    expect(screen.queryByText('Cet écran arrive bientôt')).not.toBeInTheDocument();
-    expect(container.querySelectorAll('main .btn.pri')).toHaveLength(0);
+  it('montre les projets, l\'adresse manquante et les dépôts à autoriser', () => {
+    show('#/reglages');
+    expect(screen.getByRole('link', { name: /Alpha/ })).toHaveTextContent(/2 dépôts$/);
+    expect(screen.getByRole('link', { name: /Beta/ })).toHaveTextContent('0 dépôt · adresse à renseigner');
+    expect(screen.getByText('À autoriser : exemple/outil')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Régler les accès sur GitHub/ })).toHaveAttribute('href', 'https://github.com/settings/installations');
   });
 
-  it('interrupteurs : role="switch", aria-checked, mot écrit, toute la ligne cliquable', async () => {
-    const user = userEvent.setup();
-    go('#/reglages');
-    render(<App />);
-    const push = screen.getByRole('switch', { name: /Notification push/ });
-    expect(push).toHaveAttribute('aria-checked', 'true');
-    expect(push).toHaveTextContent('Oui');
-    await user.click(within(push).getByText('Blocage, PR prête, plafond'));
-    expect(push).toHaveAttribute('aria-checked', 'false');
-    expect(push).toHaveTextContent('Non');
+  it('garde le thème choisi sur l\'appareil, et revient au système', async () => {
+    show('#/reglages');
+    await userEvent.click(screen.getByRole('button', { name: 'Sombre' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    expect(localStorage.getItem('vigie-theme')).toBe('dark');
+    await userEvent.click(screen.getByRole('button', { name: 'Automatique' }));
+    expect(document.documentElement.dataset.theme).toBeUndefined();
+    expect(localStorage.getItem('vigie-theme')).toBeNull();
   });
 
-  it('activer la fusion automatique passe par une confirmation ; la retirer, non', async () => {
-    const user = userEvent.setup();
-    go('#/reglages');
-    render(<App />);
-    const eco = screen.getByRole('switch', { name: /^ecole-saas/ });
-    expect(eco).toHaveAttribute('aria-checked', 'false');
-    expect(eco).toHaveTextContent('Manuelle');
-
-    await user.click(eco);
-    const dialog = screen.getByRole('dialog', { name: 'Autoriser la fusion automatique sur ecole-saas ?' });
-    expect(within(dialog).getByRole('button', { name: 'Annuler' })).toHaveFocus();
-    await user.keyboard('{Escape}');
-    expect(eco).toHaveAttribute('aria-checked', 'false');
-
-    await user.click(eco);
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Autoriser' }));
-    expect(eco).toHaveAttribute('aria-checked', 'true');
-    expect(eco).toHaveTextContent('Auto');
-    expect(screen.getByText('Fusion automatique activée pour ecole-saas.')).toBeInTheDocument();
-
-    await user.click(eco);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(eco).toHaveAttribute('aria-checked', 'false');
+  it('modifie un projet', async () => {
+    const save = show('#/reglages/projets/b');
+    await userEvent.type(screen.getByLabelText('Adresse du projet dans Claude'), PROJET);
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(save).toHaveBeenCalledWith({ action: 'enregistrer-projet', id: 'b', name: 'Beta', url: PROJET });
+    expect(await screen.findByText('Enregistré.')).toBeInTheDocument();
   });
 
-  it('pas à pas : bornes respectées, boutons nommés', async () => {
-    const user = userEvent.setup();
-    go('#/reglages');
-    render(<App />);
-    const minus = screen.getByRole('button', { name: 'Diminuer le plafond de sessions' });
-    const group = screen.getByRole('group', { name: 'Sessions lancées' });
-    expect(within(group).getByRole('status')).toHaveTextContent('3');
-    await user.click(minus);
-    await user.click(minus);
-    expect(within(group).getByRole('status')).toHaveTextContent('1');
-    expect(minus).toBeDisabled();
-
-    const seuilPlus = screen.getByRole('button', { name: "Augmenter le seuil d'alerte" });
-    for (let i = 0; i < 4; i++) await user.click(seuilPlus);
-    expect(screen.getByText('100 %')).toBeInTheDocument();
-    expect(seuilPlus).toBeDisabled();
+  it('crée un projet puis ouvre sa page', async () => {
+    const save = show('#/reglages/projets/nouveau');
+    await userEvent.type(screen.getByLabelText('Nom'), 'Gamma');
+    await userEvent.click(screen.getByRole('button', { name: 'Enregistrer' }));
+    expect(save).toHaveBeenCalledWith({ action: 'enregistrer-projet', name: 'Gamma', url: '' });
+    await waitFor(() => expect(window.location.hash).toBe('#/reglages/projets/neuf'));
   });
 
-  it('plafond global rapide et seuil : la ligne de calcul suit', async () => {
-    const user = userEvent.setup();
-    go('#/reglages');
-    render(<App />);
-    expect(screen.getByText('80 % = 9,60 $ sur 12 $ (tous projets)')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Plafond global 20 dollars' }));
-    expect(screen.getByRole('button', { name: 'Plafond global 20 dollars' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('80 % = 16,00 $ sur 20 $ (tous projets)')).toBeInTheDocument();
+  it('ne propose de supprimer qu\'un projet sans dépôt', async () => {
+    const save = show('#/reglages/projets/b');
+    await userEvent.click(screen.getByRole('button', { name: 'Supprimer ce projet de Vigie' }));
+    expect(save).toHaveBeenCalledWith({ action: 'supprimer-projet', id: 'b' });
+    await waitFor(() => expect(window.location.hash).toBe('#/reglages'));
   });
 
-  it('le plafond d’un projet se reporte sur le projet', async () => {
-    const user = userEvent.setup();
-    go('#/reglages');
-    render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Augmenter le plafond de ecole-saas' }));
-    await user.click(within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: 'Projets' }));
-    await user.click(screen.getByRole('link', { name: /ecole-saas/ }));
-    await user.click(screen.getByRole('link', { name: 'Coût' }));
-    expect(screen.getByText('Reste 4,60 $ avant le plafond du projet.')).toBeInTheDocument();
+  it('déplace un dépôt ; seul un dépôt ajouté peut être retiré', async () => {
+    const save = show('#/reglages/projets/a');
+    expect(screen.queryByRole('button', { name: /Supprimer/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Déplacer jeu' }));
+    const sheet = screen.getByRole('dialog', { name: 'Déplacer jeu' });
+    expect(within(sheet).queryByRole('button', { name: 'Alpha' })).not.toBeInTheDocument();
+    expect(within(sheet).queryByRole('button', { name: 'Ne plus suivre ce dépôt' })).not.toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Beta' }));
+    expect(save).toHaveBeenCalledWith({ action: 'deplacer-depot', id: 'jeu', spaceId: 'b' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Déplacer outil' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Ne plus suivre ce dépôt' }));
+    expect(save).toHaveBeenLastCalledWith({ action: 'retirer-depot', id: 'outil' });
   });
 
-  it('augmenter le plafond de sessions rouvre le lancement', async () => {
-    const user = userEvent.setup();
-    go('#/reglages');
-    render(<App />);
-    await user.click(screen.getByRole('button', { name: 'Diminuer le plafond de sessions' }));
-    await user.click(within(screen.getByRole('navigation', { name: 'Navigation principale' })).getByRole('link', { name: 'Lancer' }));
-    expect(screen.getByRole('button', { name: 'Lancer la session' })).toBeDisabled();
+  it('ajout refusé : la raison s\'affiche, la feuille et le texte restent', async () => {
+    const save = show('#/reglages/projets/a', { ok: false, message: 'Ce dépôt est déjà suivi.' });
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter un dépôt' }));
+    await userEvent.type(screen.getByLabelText('Dépôt GitHub'), 'exemple/jeu');
+    await userEvent.click(screen.getByRole('button', { name: 'Ajouter' }));
+    expect(save).toHaveBeenCalledWith({ action: 'ajouter-depot', repo: 'exemple/jeu', spaceId: 'a' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Ce dépôt est déjà suivi.');
+    expect(screen.getByLabelText('Dépôt GitHub')).toHaveValue('exemple/jeu');
   });
 });
