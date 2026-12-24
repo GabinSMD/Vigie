@@ -55,6 +55,8 @@ export interface Repo {
   issues: Issue[];
   /** Nombre total d'issues ouvertes. */
   issueCount: number;
+  /** L'organisation n'a pas accepté le droit « Projects » : l'état des issues manque. */
+  statesRefused?: boolean;
 }
 
 /** `echec` : à réparer ; `prete` : PR à fusionner ; `decision` : question posée ; `suivie` : le pilote ou toi attendez déjà. */

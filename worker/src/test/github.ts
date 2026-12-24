@@ -19,6 +19,8 @@ export interface FakeRepo {
   checks?: Record<string, FakeRun[]>;
   /** Colonnes du tableau GitHub Projects, dans l'ordre ; une issue y est par son champ `status`. Absent : lecture refusée. */
   board?: string[];
+  /** Compte d'une organisation ; sinon personnel. */
+  org?: boolean;
   /** Réponse HTTP 500. */
   fail?: boolean;
   /** Réponse 200 avec une erreur GraphQL de ce type (ex. `NOT_FOUND`). */
@@ -60,6 +62,7 @@ function projet(full: string, repo: FakeRepo) {
   return {
     repository: {
       url: `https://github.com/${full}`,
+      owner: { __typename: repo.org ? 'Organization' : 'User' },
       defaultBranchRef: { name: repo.defaultBranch ?? 'main' },
       pullRequests: {
         nodes: (repo.pulls ?? []).slice(0, 30).map((pr) => ({

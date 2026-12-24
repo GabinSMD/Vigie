@@ -47,6 +47,7 @@ export function commitChecks(commit: GqlCommitChecks | null | undefined): ApiChe
 const PROJECT_QUERY = `query Projet($owner: String!, $repo: String!) {
   repository(owner: $owner, name: $repo) {
     url
+    owner { __typename }
     defaultBranchRef { name }
     pullRequests(states: OPEN, first: 30, orderBy: { field: CREATED_AT, direction: DESC }) {
       nodes { number title body authorAssociation isDraft url baseRefName mergeStateStatus headCommit: commits(last: 1) { nodes { commit { ...CommitChecks } } } }
@@ -62,6 +63,7 @@ ${CHECKS_FRAGMENT}`;
 interface GqlProject {
   repository: {
     url: string;
+    owner: { __typename: string };
     defaultBranchRef: { name: string } | null;
     pullRequests: {
       nodes: ({
@@ -120,8 +122,8 @@ interface GqlStates {
 
 type IssueState = Pick<ApiIssue, 'state' | 'stateRank'>;
 
-/** État par numéro d'issue, lu dans le premier tableau ouvert qui en donne un. Une lecture refusée ne coûte que les états. */
-async function readStates(gh: GithubClient, p: ProjetConfig, log: (line: string) => void): Promise<Map<number, IssueState>> {
+/** État par numéro d'issue, lu dans le premier tableau ouvert qui en donne un  ; `refuse` si GitHub refuse, `null` pour tout autre échec. Seuls les états sont alors perdus. */
+async function readStates(gh: GithubClient, p: ProjetConfig, log: (line: string) => void): Promise<Map<number, IssueState> | 'refuse' | null> {
   const states = new Map<number, IssueState>();
   try {
     const { repository } = await gh.graphql<GqlStates>(p.owner, STATES_QUERY, { owner: p.owner, repo: p.repo });
@@ -132,7 +134,9 @@ async function readStates(gh: GithubClient, p: ProjetConfig, log: (line: string)
       states.set(issue.number, { state: value.name, ...(rank >= 0 ? { stateRank: rank } : {}) });
     }
   } catch (error) {
-    log(`projets: ${p.id} : état des issues illisible : ${errorCode(error).detail}`);
+    const { code, detail } = errorCode(error);
+    log(`projets: ${p.id} : état des issues illisible : ${detail}`);
+    return code === 'github_403' ? 'refuse' : null;
   }
   return states;
 }
@@ -167,7 +171,7 @@ export function overallCi(checks: ApiCheck[]): CiState {
 }
 
 /** Une lecture GitHub par projet, deux s'il a des issues ouvertes, quel que soit le nombre de PR (limite de sous-requêtes du Worker). */
-async function readProject(gh: GithubClient, p: ProjetConfig, log: (line: string) => void): Promise<ApiProject> {
+async function readProject(gh: GithubClient, p: ProjetConfig, log: (line: string) => void, withStates: boolean): Promise<ApiProject> {
   const { repository: repo } = await gh.graphql<GqlProject>(p.owner, PROJECT_QUERY, { owner: p.owner, repo: p.repo });
   if (!repo) throw new Error('github_404');
   const pullRequests: ApiPullRequest[] = repo.pullRequests.nodes.flatMap((pr) => {
@@ -187,8 +191,8 @@ async function readProject(gh: GithubClient, p: ProjetConfig, log: (line: string
       ...(thread ? { threadUrl: thread } : {}),
     }];
   });
-  const states = repo.issues.nodes.length > 0 ? await readStates(gh, p, log) : new Map<number, IssueState>();
-  const issues: ApiIssue[] = repo.issues.nodes.flatMap((i) => (i ? [{ number: i.number, title: i.title, url: i.url, ...states.get(i.number) }] : []));
+  const states = withStates && repo.issues.nodes.length > 0 ? await readStates(gh, p, log) : null;
+  const issues: ApiIssue[] = repo.issues.nodes.flatMap((i) => (i ? [{ number: i.number, title: i.title, url: i.url, ...(states instanceof Map ? states.get(i.number) : {}) }] : []));
   return {
     id: p.id,
     ...(p.espaceId ? { spaceId: p.espaceId } : {}),
@@ -201,6 +205,8 @@ async function readProject(gh: GithubClient, p: ProjetConfig, log: (line: string
     pullRequests,
     issues,
     issueCount: repo.issues.totalCount,
+    // Le droit « Projects » n'existe que pour une organisation : rien à accepter sur un compte personnel.
+    ...(states === 'refuse' && repo.owner.__typename === 'Organization' ? { statesRefused: true } : {}),
   };
 }
 
@@ -210,10 +216,12 @@ export async function readProjects(
   config: ProjetConfig[],
   now: Date,
   log: (line: string) => void = () => {},
+  /** `states: false` : sans l'état des issues, une seule lecture par dépôt. */
+  { states = true }: { states?: boolean } = {},
 ): Promise<ProjetsResponse> {
   const projects = await Promise.all(
     config.map((p) =>
-      readProject(gh, p, log).catch((error: unknown): ApiProject => {
+      readProject(gh, p, log, states).catch((error: unknown): ApiProject => {
         // L'écran reçoit un code court ; le message brut (Cloudflare, GitHub) ne va qu'au journal.
         const { code, detail } = errorCode(error);
         log(`projets: ${p.id} : lecture GitHub impossible : ${detail}`);

@@ -12,7 +12,7 @@ import { NotFound } from './NotFound';
 
 /** Un dépôt : ses PR ouvertes et ses issues par état. */
 export function Depot() {
-  const { repoId, tab } = useParams();
+  const { repoId, number, tab = number && 'pr' } = useParams();
   const { repos, spaces, loading } = useData();
   if (loading) return <Loading />;
   const repo = repos.find((r) => r.id === repoId);
@@ -56,17 +56,31 @@ export function Depot() {
               ))}
             </div>
           </nav>
-          <div className="body cols">{current === 'pr' ? <PrTab pullRequests={repo.pullRequests} /> : <IssuesTab repo={repo} />}</div>
+          <div className="body cols">{current === 'pr' ? <PrTab pullRequests={repo.pullRequests} wanted={number} /> : <IssuesTab repo={repo} />}</div>
         </>
       )}
     </>
   );
 }
 
-function PrTab({ pullRequests }: { pullRequests: PullRequest[] }) {
-  if (pullRequests.length === 0) return <p className="det">Aucune PR ouverte.</p>;
-  return pullRequests.map((pr) => (
-    <article key={pr.number} className="ar">
+/** `wanted` : PR ouverte depuis une notification, montrée en premier, ou signalée si elle est déjà fermée. */
+function PrTab({ pullRequests, wanted }: { pullRequests: PullRequest[]; wanted?: string }) {
+  const first = pullRequests.find((pr) => String(pr.number) === wanted);
+  const list = first ? [first, ...pullRequests.filter((pr) => pr !== first)] : pullRequests;
+  return (
+    <>
+      {wanted && !first && <p className="det">La PR #{wanted} n'est plus ouverte.</p>}
+      {list.length === 0 && !wanted && <p className="det">Aucune PR ouverte.</p>}
+      {list.map((pr) => (
+        <PrCard key={pr.number} pr={pr} />
+      ))}
+    </>
+  );
+}
+
+function PrCard({ pr }: { pr: PullRequest }) {
+  return (
+    <article className="ar">
       <div className="row sp">
         <span className="k">PR #{pr.number}</span>
         <StatusPill status={pr.status} label={pr.statusLabel} />
@@ -75,7 +89,7 @@ function PrTab({ pullRequests }: { pullRequests: PullRequest[] }) {
       <p className="det">{pr.detail}</p>
       <Links thread={pr.thread} url={pr.url} />
     </article>
-  ));
+  );
 }
 
 function IssuesTab({ repo }: { repo: Repo }) {

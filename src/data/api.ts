@@ -58,6 +58,8 @@ export interface ApiProject {
   issues: ApiIssue[];
   /** Nombre total d'issues ouvertes. */
   issueCount?: number;
+  /** GitHub a refusé l'état des issues à une organisation : le droit « Projects » n'y est pas accepté. */
+  statesRefused?: boolean;
   /** Dépôt ajouté depuis Vigie, donc absent de `config/projets.json` : il peut être retiré. */
   removable?: boolean;
   /** Présent si la lecture GitHub de ce dépôt a échoué ; les listes sont alors vides. */
@@ -88,6 +90,19 @@ export type RangementRequest =
 export interface RangementResponse {
   id: string;
 }
+
+/** Réponse de `GET /api/alertes` (docs/alertes.md). */
+export interface AlertesResponse {
+  /** Clé VAPID publique, à donner à `PushManager.subscribe`. */
+  publicKey: string;
+  /** Dernier passage du Worker, ISO 8601 ; null s'il n'est encore jamais passé. */
+  checkedAt: string | null;
+}
+
+/** Corps de `POST /api/alertes`. `activer` enregistre l'appareil et lui envoie un essai. */
+export type AlertesRequest =
+  | { action: 'activer'; device: { endpoint: string; p256dh: string; auth: string } }
+  | { action: 'desactiver'; endpoint: string };
 
 export interface SessionsResponse {
   /** Date de l'instantané, ou null si le pilote n'a encore rien écrit. */

@@ -52,7 +52,7 @@ export function Projets() {
         {others.length > 0 && (
           <section aria-labelledby="hors-projet" className="sec mt">
             <h2 id="hors-projet" className="h2">
-              Hors projet Claude ({others.length})
+              Pas encore rangés ({others.length})
             </h2>
             <ul className="list">
               {others.map((r) => (
