@@ -13,7 +13,7 @@ Ce dépôt est public. Les noms des projets Claude, leurs adresses et les dépô
 
 - Un `id` déjà présent dans `config/projets.json` ne change que le nom affiché et l'espace : `owner` et `repo` restent ceux du fichier.
 - Un nouvel `id` ajoute un dépôt suivi. La GitHub App « Vigie » doit y avoir accès (lecture seule), sinon la carte affiche « Illisible ».
-- Un dépôt sans espace va dans « Hors projet Claude ». Sans aucune ligne, ou si la base ne répond pas, l'écran affiche les dépôts de `config/projets.json` sans regroupement.
+- Un dépôt sans espace va dans « Pas encore rangés ». Sans aucune ligne, ou si la base ne répond pas, l'écran affiche les dépôts de `config/projets.json` sans regroupement.
 
 ## Modifier
 

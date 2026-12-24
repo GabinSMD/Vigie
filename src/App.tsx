@@ -19,6 +19,7 @@ export function AppRoutes() {
       <Route path="/projets" element={<Projets />} />
       <Route path="/projets/:spaceId" element={<Espace />} />
       <Route path="/depots/:repoId" element={<Depot />} />
+      <Route path="/depots/:repoId/pr/:number" element={<Depot />} />
       <Route path="/depots/:repoId/:tab" element={<Depot />} />
       <Route path="/reglages" element={<Reglages />} />
       <Route path="/reglages/projets/:spaceId" element={<ReglageProjet />} />

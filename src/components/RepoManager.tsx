@@ -62,7 +62,7 @@ function useSave(onDone: () => void) {
 function MoveRepo({ repo, onDone }: { repo: Repo; onDone: () => void }) {
   const { spaces } = useData();
   const { busy, error, send } = useSave(onDone);
-  const targets = [...spaces.map((s) => ({ id: s.id as string | null, name: s.name })), { id: null, name: 'Hors projet Claude' }];
+  const targets = [...spaces.map((s) => ({ id: s.id as string | null, name: s.name })), { id: null, name: 'Aucun projet' }];
   return (
     <>
       {error && <p className="form-error" role="alert">{error}</p>}

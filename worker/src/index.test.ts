@@ -386,6 +386,10 @@ describe('GET /api/projets : état des issues (tableau GitHub Projects)', () => 
     expect(project.error).toBeUndefined();
     expect(project.issues).toEqual([{ number: 1, title: 'Issue 1', url: 'https://github.com/GabinSMD/Vigie/issues/1' }]);
     expect(logs[0]).toContain('état des issues illisible : github_403');
+    // Rien à accepter sur un compte personnel ; à signaler pour une organisation.
+    expect(project.statesRefused).toBeUndefined();
+    expect((await read({ org: true, issues: [issue(1)] })).project.statesRefused).toBe(true);
+    expect((await read({ org: true, board: ['À faire'], issues: [issue(1)] })).project.statesRefused).toBeUndefined();
   });
 
   it('sans issue ouverte, ne fait pas de seconde lecture', async () => {

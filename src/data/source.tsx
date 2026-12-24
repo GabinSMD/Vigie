@@ -7,6 +7,8 @@ import { mockData } from './mock';
 export type SaveResult = { ok: true; id: string } | { ok: false; message: string };
 
 export interface Source extends DataSet {
+  /** Adresse de l'API, sans barre finale ; absente dans la démonstration. */
+  base?: string;
   loading: boolean;
   /** La dernière lecture a échoué ; les données précédentes, s'il y en a, restent affichées. */
   failed: boolean;
@@ -99,7 +101,7 @@ export function DataProvider({ children, apiUrl = import.meta.env.VITE_API_URL a
     };
   }, [base, reload]);
 
-  const value = useMemo(() => ({ ...state, reload, save }), [state, reload, save]);
+  const value = useMemo(() => ({ ...state, base, reload, save }), [state, base, reload, save]);
   if (base === undefined) return <>{children}</>;
   return <DataContext.Provider value={value}>{children}</DataContext.Provider>;
 }

@@ -49,7 +49,21 @@ describe('Réglages', () => {
     expect(screen.getByRole('link', { name: /Alpha/ })).toHaveTextContent(/2 dépôts$/);
     expect(screen.getByRole('link', { name: /Beta/ })).toHaveTextContent('0 dépôt · adresse à renseigner');
     expect(screen.getByText('À autoriser : exemple/outil')).toBeInTheDocument();
+    expect(screen.getByText("Aucune issue ouverte n'est dans un tableau GitHub Projects lisible")).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Régler les accès sur GitHub/ })).toHaveAttribute('href', 'https://github.com/settings/installations');
+  });
+
+  it('nomme les organisations qui refusent l\'état des issues', () => {
+    window.location.hash = '#/reglages';
+    const refused = (id: string) => repo(id, { fullName: `equipe/${id}`, statesRefused: true });
+    render(
+      <DataSetProvider value={{ repos: [refused('a'), refused('b'), repo('c', { issues: [{ number: 1, title: 'x', url: 'https://github.com/x', state: 'En cours' }] })] }}>
+        <HashRouter>
+          <Shell />
+        </HashRouter>
+      </DataSetProvider>,
+    );
+    expect(screen.getByText('Droit « Projects » à accepter sur GitHub : equipe')).toBeInTheDocument();
   });
 
   it('garde le thème choisi sur l\'appareil, et revient au système', async () => {

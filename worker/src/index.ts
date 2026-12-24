@@ -3,6 +3,7 @@ import { sanitizeSnapshotPullRequests, type SessionSnapshot } from '../../src/da
 import config from '../../config/projets.json';
 import { sessionIsOver } from '../../src/data/consigne';
 import { redactPersonalDataDeep } from '../../src/data/personalData';
+import { etatAlertes, reglerAlertes, verifierAlertes } from './alertes';
 import { sameSecret, verifyAccess, type AccessEnv, type AccessIdentity } from './access';
 import { readDecisions, type Log } from './decisions';
 import { readSuivi } from './espaces';
@@ -264,9 +265,37 @@ async function rangement(request: Request, env: Env, deps: Deps): Promise<Respon
   return json(await ranger(env.VIGIE_DB, deps.projets, comptes, await readJson(request)));
 }
 
+/** `/api/alertes` : la clé publique et le dernier passage (GET), activer ou désactiver un appareil (POST). */
+async function alertes(request: Request, env: Env, deps: Deps): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'POST') return json({ error: 'method_not_allowed' }, 405);
+  const me = await owner(request, env, deps, request.method === 'POST');
+  if (!me.ok) return me.response;
+  if (!env.VIGIE_DB) return json({ error: 'db_unavailable' }, 503);
+  if (request.method === 'GET') return json(await etatAlertes(env.VIGIE_DB));
+  return json(await reglerAlertes(env.VIGIE_DB, deps.fetch, await readJson(request), deps.now(), deps.log));
+}
+
+/** Passage planifié (`[triggers]` dans wrangler.toml) : alerte les appareils abonnés. */
+export async function passage(env: Env, deps: Deps = defaults()): Promise<void> {
+  const db = env.VIGIE_DB;
+  if (!db) return;
+  const log = deps.log ?? (() => {});
+  const snapshot = await readSnapshot(env, log);
+  await verifierAlertes({
+    db,
+    gh: new GithubClient(env, deps.fetch, () => deps.now().getTime()),
+    fetch: deps.fetch,
+    projets: (await readSuivi(db, deps.projets, log)).projets,
+    snapshot: snapshot === 'invalid' ? null : snapshot,
+    now: deps.now(),
+    log,
+  });
+}
+
 /**
  * Routes : GET /api/projets, /api/sessions et /api/decisions (lecture) ; /api/ordres (file des ordres) et
- * GET /api/consignes (consignes d'une session), POST /api/rangement (projets Claude), identité Access vérifiée. Tout le reste est refusé.
+ * GET /api/consignes (consignes d'une session), POST /api/rangement (projets Claude) et
+ * /api/alertes (notifications), identité Access vérifiée. Tout le reste est refusé.
  */
 export async function handle(request: Request, env: Env, deps: Deps = defaults()): Promise<Response> {
   const { pathname } = new URL(request.url);
@@ -281,12 +310,12 @@ export async function handle(request: Request, env: Env, deps: Deps = defaults()
       return json({ error: 'internal' }, 500);
     }
   }
-  if (pathname === '/api/rangement') {
+  if (pathname === '/api/rangement' || pathname === '/api/alertes') {
     try {
-      return await rangement(request, env, deps);
+      return await (pathname === '/api/alertes' ? alertes : rangement)(request, env, deps);
     } catch (error) {
       if (error instanceof OrdreError) return json(error.body, error.status);
-      (deps.log ?? (() => {}))('rangement: erreur interne');
+      (deps.log ?? (() => {}))(`${pathname}: erreur interne`);
       return json({ error: 'internal' }, 500);
     }
   }
@@ -346,4 +375,5 @@ export async function route(request: Request, env: Env, deps?: Deps): Promise<Re
 
 export default {
   fetch: (request: Request, env: Env) => route(request, env),
+  scheduled: (_controller: ScheduledController, env: Env) => passage(env),
 };

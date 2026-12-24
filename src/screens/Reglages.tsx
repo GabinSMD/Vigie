@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { External } from '../components/External';
 import { Head } from '../components/Head';
+import { Notifications } from '../components/Notifications';
 import { Loading, ReadState } from '../components/ReadState';
 import { RepoManager } from '../components/RepoManager';
 import { Row } from '../components/Row';
@@ -20,9 +21,10 @@ export function Reglages() {
   const [theme, setTheme] = useState(savedTheme);
   const unreadable = repos.filter((r) => r.unreadable);
   const statesRead = repos.some((r) => r.issues.some((i) => i.state));
+  const refused = [...new Set(repos.filter((r) => r.statesRefused).map((r) => r.fullName.split('/')[0]!))];
   return (
     <>
-      <Head title="Réglages" detail="Projets, accès et affichage" />
+      <Head title="Réglages" detail="Projets, accès, notifications et affichage" />
       {loading ? (
         <Loading />
       ) : (
@@ -45,7 +47,7 @@ export function Reglages() {
                 <Row title={<span className="add">Ajouter un projet</span>} to="/reglages/projets/nouveau" />
               </ul>
             </section>
-            {repos.some((r) => !r.spaceId) && <RepoManager spaceId={null} title="Hors projet Claude" />}
+            {repos.some((r) => !r.spaceId) && <RepoManager spaceId={null} title="Pas encore rangés" />}
             <section aria-labelledby="reg-acces" className="sec mt">
               <h2 id="reg-acces" className="h2">
                 Accès GitHub
@@ -60,8 +62,14 @@ export function Reglages() {
                 />
                 <Row
                   title="État des issues"
-                  detail={statesRead ? 'Lu dans les tableaux GitHub Projects' : 'Demande le droit « Projects » en lecture'}
-                  side={statesRead ? <StatusPill status="ok" label="Lu" /> : <StatusPill status="attention" label="Non lu" />}
+                  detail={
+                    refused.length
+                      ? `Droit « Projects » à accepter sur GitHub : ${refused.join(', ')}`
+                      : statesRead
+                        ? 'Lu dans les tableaux GitHub Projects'
+                        : "Aucune issue ouverte n'est dans un tableau GitHub Projects lisible"
+                  }
+                  side={refused.length ? <StatusPill status="attention" label="Refusé" /> : statesRead ? <StatusPill status="ok" label="Lu" /> : <StatusPill status="neutre" label="Sans tableau" />}
                 />
               </ul>
               <External href="https://github.com/settings/installations" className="btn full">
@@ -72,6 +80,7 @@ export function Reglages() {
         </>
       )}
       <div className="body">
+        <Notifications />
         <section aria-labelledby="reg-affichage" className="sec">
           <h2 id="reg-affichage" className="h2">
             Affichage

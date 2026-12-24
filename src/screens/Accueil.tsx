@@ -31,7 +31,7 @@ export function Accueil() {
   }
 
   const items = pending(todo);
-  const groups = [...spaces, { id: NO_SPACE, name: 'Hors projet' }]
+  const groups = [...spaces, { id: NO_SPACE, name: 'À ranger' }]
     .map((s) => ({ ...s, count: items.filter((i) => (i.spaceId ?? NO_SPACE) === s.id).length }))
     .filter((g) => g.count > 0);
   /* Le projet filtré peut ne plus rien avoir après une relecture. */
