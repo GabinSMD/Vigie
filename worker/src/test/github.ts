@@ -80,7 +80,7 @@ function projet(full: string, repo: FakeRepo) {
       },
       issues: {
         totalCount: (repo.issues ?? []).filter(isIssue).length,
-        nodes: (repo.issues ?? []).filter(isIssue).slice(0, 100).map((i) => ({ number: i.number, title: i.title, url: i.html_url })),
+        nodes: (repo.issues ?? []).filter(isIssue).slice(0, 100).map((i) => ({ number: i.number, title: i.title, url: i.html_url, labels: { nodes: i.labels ?? [] } })),
       },
     },
   };

@@ -15,7 +15,7 @@ npm run build      # vérification des types + build dans dist/
 ## Écrans
 
 - **À faire** : PR en échec ou en conflit, PR prêtes à fusionner, questions à trancher, avec un filtre par projet Claude. Les PR que le pilote suit déjà sont repliées et ne comptent pas.
-- **Projets** : une carte par projet Claude, puis ses dépôts. Un dépôt montre ses PR et ses issues, groupées par colonne de son tableau GitHub Projects.
+- **Projets** : une carte par projet Claude, puis ses dépôts. Un dépôt montre ses PR et ses issues, groupées par colonne de son tableau GitHub Projects, ou par étiquette `état: …`.
 - **Réglages** : projets Claude suivis (nom, adresse, dépôts), accès GitHub, notifications, thème clair ou sombre.
 
 Vigie peut aussi prévenir sur le téléphone ou l'ordinateur quand une PR attend ([`docs/alertes.md`](docs/alertes.md)).

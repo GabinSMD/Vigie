@@ -49,7 +49,7 @@ describe('Réglages', () => {
     expect(screen.getByRole('link', { name: /Alpha/ })).toHaveTextContent(/2 dépôts$/);
     expect(screen.getByRole('link', { name: /Beta/ })).toHaveTextContent('0 dépôt · adresse à renseigner');
     expect(screen.getByText('À autoriser : exemple/outil')).toBeInTheDocument();
-    expect(screen.getByText("Aucune issue ouverte n'est dans un tableau GitHub Projects lisible")).toBeInTheDocument();
+    expect(screen.getByText("Aucune issue ouverte n'a d'état sur GitHub")).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Régler les accès sur GitHub/ })).toHaveAttribute('href', 'https://github.com/settings/installations');
   });
 
@@ -64,6 +64,18 @@ describe('Réglages', () => {
       </DataSetProvider>,
     );
     expect(screen.getByText('Droit « Projects » à accepter sur GitHub : equipe')).toBeInTheDocument();
+  });
+
+  it('dit pourquoi les issues d\'un compte personnel sont sans état', () => {
+    window.location.hash = '#/reglages';
+    render(
+      <DataSetProvider value={{ repos: [repo('c', { personal: true, issues: [{ number: 1, title: 'x', url: 'https://github.com/x' }] })] }}>
+        <HashRouter>
+          <Shell />
+        </HashRouter>
+      </DataSetProvider>,
+    );
+    expect(screen.getByText(/tableaux d'un compte personnel/)).toBeInTheDocument();
   });
 
   it('garde le thème choisi sur l\'appareil, et revient au système', async () => {

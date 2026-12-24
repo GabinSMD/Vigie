@@ -55,6 +55,8 @@ export interface Repo {
   issues: Issue[];
   /** Nombre total d'issues ouvertes. */
   issueCount: number;
+  /** Dépôt d'un compte personnel, dont Vigie ne peut pas lire les tableaux. */
+  personal?: boolean;
   /** L'organisation n'a pas accepté le droit « Projects » : l'état des issues manque. */
   statesRefused?: boolean;
 }
