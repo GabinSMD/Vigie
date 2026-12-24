@@ -30,6 +30,10 @@ export interface ApiIssue {
   number: number;
   title: string;
   url: string;
+  /** Colonne « Status » du tableau GitHub Projects, telle quelle. Absente : hors tableau, ou tableau illisible. */
+  state?: string;
+  /** Place de la colonne dans le tableau, pour trier. */
+  stateRank?: number;
 }
 
 /** Projet Claude : regroupe plusieurs dépôts (base privée du Worker, docs/espaces.md). */
@@ -50,7 +54,10 @@ export interface ApiProject {
   url: string;
   defaultBranch: string | null;
   pullRequests: ApiPullRequest[];
+  /** 100 au plus, les plus récentes. */
   issues: ApiIssue[];
+  /** Nombre total d'issues ouvertes. */
+  issueCount?: number;
   /** Présent si la lecture GitHub de ce dépôt a échoué ; les listes sont alors vides. */
   error?: string;
 }

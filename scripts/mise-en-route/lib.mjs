@@ -69,6 +69,7 @@ export const isEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 export const APP_PERMISSIONS = Object.freeze({
   contents: 'read',
   pull_requests: 'read',
+  organization_projects: 'read',
   issues: 'read',
   checks: 'read',
   metadata: 'read',

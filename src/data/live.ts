@@ -1,5 +1,5 @@
 import { relativeFr } from '../lib/format';
-import type { ApiProject, ApiPullRequest, Decision, MergeState, DecisionsResponse, ProjetsResponse, SessionsResponse } from './api';
+import type { ApiIssue, ApiProject, ApiPullRequest, Decision, MergeState, DecisionsResponse, ProjetsResponse, SessionsResponse } from './api';
 import { IMPLICIT_OPTIONS } from './decision';
 import { toDecisionItem } from './decisionState';
 import type { SnapshotDeliverable, SnapshotQuestion, SnapshotSession } from './snapshot';
@@ -77,17 +77,32 @@ const MERGE_DETAIL: Partial<Record<MergeState, string>> = {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
-function projectLine(sessions: Session[], prs: PullRequest[], issues: number, error?: string): string {
+function projectLine(sessions: Session[], prs: PullRequest[], issues: string, error?: string): string {
   // Jamais le texte de l'erreur : il peut venir de Cloudflare ou de GitHub (en anglais, avec des adresses).
   if (error) return 'Lecture GitHub impossible, réessaie dans un instant.';
   const waiting = sessions.filter((s) => s.waitingFor).length;
   const parts = [
     plural(sessions.length, 'session', 'sessions'),
     plural(prs.length, 'PR ouverte', 'PR ouvertes'),
-    plural(issues, 'issue ouverte', 'issues ouvertes'),
+    issues,
   ];
   if (waiting) parts.push(`${waiting} attend ton avis`);
   return parts.join(' · ');
+}
+
+/** Issues dans l'ordre du tableau GitHub Projects ; celles sans état à la fin. L'ordre d'origine est gardé dans une colonne. */
+const byState = (issues: ApiIssue[]): ApiIssue[] =>
+  [...issues].sort((a, b) => (a.state ? (a.stateRank ?? 98) : 99) - (b.state ? (b.stateRank ?? 98) : 99));
+
+/** « 35 issues ouvertes (2 En cours, 33 À faire) », ou le seul total si aucun état n'est connu. */
+function issuesLine(p: ApiProject): string {
+  const total = p.issueCount ?? p.issues.length;
+  const counts = new Map<string, number>();
+  for (const i of byState(p.issues)) if (i.state) counts.set(i.state, (counts.get(i.state) ?? 0) + 1);
+  const known = [...counts.values()].reduce((sum, n) => sum + n, 0);
+  const detail = [...counts].map(([state, n]) => `${n} ${state}`);
+  if (known > 0 && known < total) detail.push(`${total - known} sans état`);
+  return plural(total, 'issue ouverte', 'issues ouvertes') + (detail.length ? ` (${detail.join(', ')})` : '');
 }
 
 const PR_REF = /^#([1-9][0-9]*)$/;
@@ -202,13 +217,13 @@ export function buildLiveData(
       status,
       /* Une pastille neutre exige un libellé (StatusPill) : sans lui, l'écran entier plante. */
       statusLabel: p.error ? 'Illisible' : status === 'neutre' ? 'Rien à signaler' : undefined,
-      line: projectLine(own, prs, p.issues.length, p.error),
+      line: projectLine(own, prs, issuesLine(p), p.error),
       costToday: 0,
       costCap: 0,
       sessionIds: own.map((s) => s.id),
       prNumbers: prs.map((pr) => pr.number),
       closedPrs: [],
-      issues: p.issues.map((i) => ({ number: `#${i.number}`, title: i.title, url: i.url })),
+      issues: byState(p.issues).map((i) => ({ number: `#${i.number}`, title: i.title, url: i.url, ...(i.state ? { state: i.state } : {}) })),
       costs: [],
       url: p.url,
     };

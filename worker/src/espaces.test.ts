@@ -50,7 +50,7 @@ describe('fil d\'une PR', () => {
   const FIL = `${URL_A}?thread=cmsg_01CD`;
   const read = async (authorAssociation: string): Promise<ProjetsResponse> => {
     const pr = { number: 1, title: 'x', body: `[project thread](${FIL})`, authorAssociation, isDraft: false, url: 'u', baseRefName: 'main', mergeStateStatus: 'CLEAN', headCommit: { nodes: [] } };
-    const gh = { graphql: async () => ({ repository: { url: 'u', defaultBranchRef: null, pullRequests: { nodes: [pr] }, issues: { nodes: [] } } }) } as unknown as GithubClient;
+    const gh = { graphql: async () => ({ repository: { url: 'u', defaultBranchRef: null, pullRequests: { nodes: [pr] }, issues: { totalCount: 0, nodes: [] } } }) } as unknown as GithubClient;
     return readProjects(gh, [{ ...config[0]!, espaceId: 'a' }], new Date('2026-12-24T14:00:00Z'));
   };
 

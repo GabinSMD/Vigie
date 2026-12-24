@@ -166,14 +166,14 @@ describe('GET /api/projets : nombre de sous-requêtes', () => {
     ]),
   );
 
-  it('8 projets et 30 PR ouvertes chacun : un jeton par compte et une lecture par projet, rien par PR', async () => {
+  it('8 projets et 30 PR ouvertes chacun : un jeton par compte et deux lectures par projet au plus, rien par PR', async () => {
     const gh = fake(repos);
     const response = await handle(get('/api/projets'), env(), { fetch: gh.fetch, projets: huit, now: () => NOW });
     const body = (await response.json()) as import('../../src/data/api').ProjetsResponse;
     expect(body.projects.map((p) => p.error)).toEqual(huit.map(() => undefined));
     expect(body.projects.every((p) => !p.error && p.pullRequests.length === 30 && p.pullRequests.every((pr) => pr.ci === 'success'))).toBe(true);
-    // Plafond fixe : 3 jetons + 8 lectures = 11, loin des 50 de Cloudflare.
-    expect(gh.calls.length).toBeLessThanOrEqual(11);
+    // Plafond fixe : 3 jetons + 2 lectures par projet (la seconde pour l'état des issues) = 19, sur 50 chez Cloudflare.
+    expect(gh.calls.length).toBeLessThanOrEqual(19);
   });
 });
 
@@ -356,5 +356,40 @@ describe('JWT d\'App', () => {
 
   it('refuse une clé PKCS#1 avec un message qui dit quoi faire', async () => {
     await expect(createAppJwt('1', '-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----', 0)).rejects.toThrow(/PKCS#8/);
+  });
+});
+
+describe('GET /api/projets : état des issues (tableau GitHub Projects)', () => {
+  const vigie = [{ id: 'vigie', owner: 'GabinSMD', repo: 'Vigie', nom: 'Vigie' }];
+  const issue = (number: number, status?: string) => ({ number, title: `Issue ${number}`, html_url: `https://github.com/GabinSMD/Vigie/issues/${number}`, status });
+  const read = async (repo: Parameters<typeof fake>[0][string]) => {
+    const gh = fake({ 'GabinSMD/Vigie': repo });
+    const logs: string[] = [];
+    const response = await handle(get('/api/projets'), makeEnv(), { fetch: gh.fetch, projets: vigie, now: () => NOW, log: (l) => logs.push(l) });
+    const body = (await response.json()) as import('../../src/data/api').ProjetsResponse;
+    return { project: body.projects[0]!, calls: gh.calls, logs };
+  };
+
+  it('donne la colonne et sa place ; ignore un tableau fermé ; une issue hors tableau reste sans état', async () => {
+    const { project, logs } = await read({ board: ['À faire', 'En cours'], issues: [issue(1, 'En cours'), issue(2, 'À faire'), issue(3)] });
+    expect(project.issueCount).toBe(3);
+    expect(project.issues.map((i) => [i.number, i.state, i.stateRank])).toEqual([
+      [1, 'En cours', 1],
+      [2, 'À faire', 0],
+      [3, undefined, undefined],
+    ]);
+    expect(logs).toEqual([]);
+  });
+
+  it('sans la permission « Projects », garde les issues sans état et le dit au journal', async () => {
+    const { project, logs } = await read({ issues: [issue(1)] });
+    expect(project.error).toBeUndefined();
+    expect(project.issues).toEqual([{ number: 1, title: 'Issue 1', url: 'https://github.com/GabinSMD/Vigie/issues/1' }]);
+    expect(logs[0]).toContain('état des issues illisible : github_403');
+  });
+
+  it('sans issue ouverte, ne fait pas de seconde lecture', async () => {
+    const { calls } = await read({ issues: [] });
+    expect(calls.filter((c) => c.url.endsWith('/graphql'))).toHaveLength(1);
   });
 });

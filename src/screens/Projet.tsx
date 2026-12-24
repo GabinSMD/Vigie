@@ -11,7 +11,7 @@ import { ActionButton } from '../components/ActionButton';
 import { answeredWithin, isDecision, needsYou, sortDecisionItems, type DecisionItem } from '../data/decisionState';
 import { useData } from '../data/source';
 import { useStore, viewOf } from '../data/store';
-import type { Project } from '../data/types';
+import type { Issue, Project } from '../data/types';
 import { formatCost, gauge } from '../lib/format';
 import { MergeSheet } from '../sheets/MergeSheet';
 import { NotFound } from './NotFound';
@@ -219,34 +219,48 @@ function IssuesTab({ project }: { project: Project }) {
   const { live } = useData();
   if (project.issues.length === 0)
     return <p className="det">{live ? 'Aucune issue ouverte.' : "Pas d'issue détaillée pour ce projet dans la démo."}</p>;
+  const row = (issue: Issue) => (
+    <ActionRow
+      key={issue.number}
+      meta={
+        <>
+          Issue <span className="code">{issue.number}</span>
+        </>
+      }
+      status="neutre"
+      statusLabel={issue.state ?? (live ? 'Ouverte' : 'En file')}
+      title={issue.title}
+    >
+      {live ? (
+        <>
+          <ActionButton live>Lancer une session</ActionButton>
+          <a className="btn" href={issue.url} target="_blank" rel="noreferrer noopener">
+            Ouvrir sur GitHub<span className="sr-only"> (nouvel onglet)</span>
+          </a>
+        </>
+      ) : (
+        <Link className="btn" to={`/lancer?projet=${project.id}&issue=${issue.number.slice(1)}`}>
+          Lancer une session
+        </Link>
+      )}
+    </ActionRow>
+  );
+  /* Sans tableau GitHub Projects lisible, la liste reste d'un seul tenant. */
+  if (!project.issues.some((i) => i.state)) return <>{project.issues.map(row)}</>;
+  const states = [...new Set(project.issues.map((i) => i.state))];
   return (
     <>
-      {project.issues.map((issue) => (
-        <ActionRow
-          key={issue.number}
-          meta={
-            <>
-              Issue <span className="code">{issue.number}</span>
-            </>
-          }
-          status="neutre"
-          statusLabel="En file"
-          title={issue.title}
-        >
-          {live ? (
-            <>
-              <ActionButton live>Lancer une session</ActionButton>
-              <a className="btn" href={issue.url} target="_blank" rel="noreferrer noopener">
-                Ouvrir sur GitHub<span className="sr-only"> (nouvel onglet)</span>
-              </a>
-            </>
-          ) : (
-            <Link className="btn" to={`/lancer?projet=${project.id}&issue=${issue.number.slice(1)}`}>
-              Lancer une session
-            </Link>
-          )}
-        </ActionRow>
-      ))}
+      {states.map((state, n) => {
+        const own = project.issues.filter((i) => i.state === state);
+        return (
+          <section key={state ?? ''} aria-labelledby={`etat-${n}`} className="sec mt">
+            <h2 id={`etat-${n}`} className="h2">
+              {state ?? 'Sans état'} ({own.length})
+            </h2>
+            {own.map(row)}
+          </section>
+        );
+      })}
     </>
   );
 }

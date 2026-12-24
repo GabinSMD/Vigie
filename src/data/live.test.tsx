@@ -373,3 +373,32 @@ describe('rangement par projet Claude', () => {
     expect(screen.getByRole('link', { name: 'Ouvrir le projet (nouvel onglet)' })).toHaveAttribute('href', PROJET);
   });
 });
+
+describe('état des issues', () => {
+  const [vigie] = projets.projects as [ProjetsResponse['projects'][number]];
+  const show = (issues: typeof vigie.issues, issueCount?: number) => {
+    window.location.hash = '#/projets/vigie/issues';
+    return render(
+      <DataSetProvider value={buildLiveData({ ...projets, projects: [{ ...vigie, issues, issueCount }] }, sessions, NOW)}>
+        <StoreProvider>
+          <HashRouter>
+            <Shell />
+          </HashRouter>
+        </StoreProvider>
+      </DataSetProvider>,
+    );
+  };
+  const issue = (number: number, state?: string, stateRank?: number) => ({ number, title: `Issue ${number}`, url: 'https://github.com/x', state, stateRank });
+
+  it('groupe par colonne, dans l\'ordre du tableau, et compte par état', () => {
+    show([issue(3), issue(1, 'En cours', 1), issue(2, 'À faire', 0)], 4);
+    expect(screen.getByText(/4 issues ouvertes \(1 À faire, 1 En cours, 2 sans état\)/)).toBeInTheDocument();
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['À faire (1)', 'En cours (1)', 'Sans état (1)']);
+  });
+
+  it('sans tableau lisible : liste simple, « Ouverte »', () => {
+    show([issue(1)]);
+    expect(screen.getByText('Ouverte')).toBeInTheDocument();
+    expect(screen.queryByText(/sans état/i)).not.toBeInTheDocument();
+  });
+});
