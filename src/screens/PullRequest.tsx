@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { BackLink } from '../components/BackLink';
 import { Icon } from '../components/Icon';
+import { ThreadLink } from '../components/ThreadLink';
 import { StatusPill } from '../components/StatusPill';
 import { useData } from '../data/source';
 import { useStore } from '../data/store';
@@ -56,6 +57,11 @@ export function PullRequest() {
                 {session.title} · {session.statusLabel.toLowerCase()}
               </Link>
             </p>
+          )}
+          {pr.thread && (
+            <div className="go">
+              <ThreadLink thread={pr.thread} />
+            </div>
           )}
         </section>
         <section className="card" aria-label="Vérifications">

@@ -63,6 +63,8 @@ function projet(full: string, repo: FakeRepo) {
         nodes: (repo.pulls ?? []).slice(0, 30).map((pr) => ({
           number: pr.number,
           title: pr.title,
+          body: pr.body ?? null,
+          authorAssociation: pr.author_association ?? 'NONE',
           isDraft: pr.draft ?? false,
           url: pr.html_url,
           baseRefName: (pr.base as { ref?: string } | undefined)?.ref ?? 'main',

@@ -4,7 +4,7 @@ import { redactPersonalDataDeep } from '../../src/data/personalData';
 import { looksLikeSecret } from '../../src/data/secrets';
 import type { SessionSnapshot, SnapshotSession } from '../../src/data/snapshot';
 import { errorCode, type GithubClient } from './github';
-import { CHECKS_FRAGMENT, commitChecks, overallCi, type GqlCommitChecks, type ProjetConfig } from './projets';
+import { CHECKS_FRAGMENT, commitChecks, overallCi, TRUSTED, type GqlCommitChecks, type ProjetConfig } from './projets';
 
 /**
  * Décisions en attente de ta réponse (docs/specs/en-attente-de-reponse.md § 5.2, 5.3, 5.5).
@@ -67,12 +67,6 @@ interface GqlDecisions {
 
 const DEPENDABOT = 'dependabot[bot]';
 
-/**
- * Seuls les blocs écrits par un auteur de confiance deviennent des décisions : sur un dépôt public,
- * n'importe qui peut ouvrir une PR ou une issue. `author_association` est déjà dans les listes REST.
- * Les PR Dependabot n'en font pas partie : leur description recopie des notes de version écrites par des tiers.
- */
-const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const ID_FORMAT = /^[a-z0-9-]{3,60}$/;
 
 const cut = (s: string, max: number) => ([...s].length <= max ? s : `${[...s].slice(0, max - 1).join('')}…`);

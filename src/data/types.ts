@@ -46,6 +46,8 @@ export interface PullRequest {
   mergeState?: MergeState;
   /** Adresse GitHub de la PR (données réelles). */
   url?: string;
+  /** Fil claude.ai qui a fait la PR, ou à défaut le projet Claude du dépôt. */
+  thread?: { url: string; kind: 'fil' | 'projet' };
 }
 
 export interface ClosedPullRequest {
@@ -67,8 +69,17 @@ export interface CostLine {
   amount: number;
 }
 
+/** Projet Claude, qui regroupe des dépôts. */
+export interface Space {
+  id: string;
+  name: string;
+  url?: string;
+}
+
 export interface Project {
   id: string;
+  /** Projet Claude où le dépôt est rangé. */
+  spaceId?: string;
   name: string;
   status: Status;
   statusLabel?: string;

@@ -5,6 +5,7 @@ import { sessionIsOver } from '../../src/data/consigne';
 import { redactPersonalDataDeep } from '../../src/data/personalData';
 import { sameSecret, verifyAccess, type AccessEnv, type AccessIdentity } from './access';
 import { readDecisions, type Log } from './decisions';
+import { readSuivi } from './espaces';
 import { GithubClient, type FetchFn, type GithubEnv } from './github';
 import {
   MESSAGES,
@@ -180,7 +181,8 @@ async function owner(request: Request, env: Env, deps: Deps, guard: boolean): Pr
  * terminée ni déconnectée. Rien d'autre n'est cru de la requête : la cible est recopiée depuis l'instantané.
  */
 async function postConsigne(env: Env, deps: Deps, db: D1Database, req: ConsigneRequest, email: string): Promise<Response> {
-  if (!deps.projets.some((p) => p.id === req.projectId)) return json({ error: 'session_inconnue', message: MESSAGES.session_inconnue }, 404);
+  const { projets } = await readSuivi(db, deps.projets, deps.log);
+  if (!projets.some((p) => p.id === req.projectId)) return json({ error: 'session_inconnue', message: MESSAGES.session_inconnue }, 404);
   const snapshot = await readSnapshot(env);
   const session = snapshot && snapshot !== 'invalid' ? snapshot.sessions.find((s) => s?.id === req.sessionId && s.projectId === req.projectId) : undefined;
   if (!session || typeof session.id !== 'string') return json({ error: 'session_inconnue', message: MESSAGES.session_inconnue }, 404);
@@ -211,7 +213,8 @@ async function ordres(request: Request, env: Env, deps: Deps, pathname: string):
     if (!db) return json({ error: 'db_unavailable' }, 503);
     const req = parseOrdreRequest(await readJson(request));
     if (req.type === 'consigne') return postConsigne(env, deps, db, req, me.email);
-    const projet = deps.projets.find((p) => p.id === req.projectId);
+    const { projets } = await readSuivi(db, deps.projets, deps.log);
+    const projet = projets.find((p) => p.id === req.projectId);
     if (!projet) return json({ error: 'decision_inconnue', message: MESSAGES.decision_inconnue }, 404);
     let known: DecisionsResponse;
     try {
@@ -256,6 +259,8 @@ async function ordres(request: Request, env: Env, deps: Deps, pathname: string):
  */
 export async function handle(request: Request, env: Env, deps: Deps = defaults()): Promise<Response> {
   const { pathname } = new URL(request.url);
+  /** Dépôts suivis : la liste publique, complétée par la base privée. Lue seulement par les routes qui en ont besoin. */
+  const suivi = () => readSuivi(env.VIGIE_DB, deps.projets, deps.log);
   if (pathname === '/api/ordres' || pathname.startsWith('/api/ordres/') || pathname === '/api/consignes') {
     try {
       return await ordres(request, env, deps, pathname);
@@ -269,8 +274,9 @@ export async function handle(request: Request, env: Env, deps: Deps = defaults()
 
   if (pathname === '/api/projets') {
     try {
+      const { projets, espaces } = await suivi();
       const gh = new GithubClient(env, deps.fetch, () => deps.now().getTime());
-      const body: ProjetsResponse = await readProjects(gh, deps.projets, deps.now(), deps.log);
+      const body: ProjetsResponse = { ...(await readProjects(gh, projets, deps.now(), deps.log)), spaces: espaces };
       return json(body);
     } catch {
       return json({ error: 'github_unavailable' }, 502);
@@ -291,7 +297,7 @@ export async function handle(request: Request, env: Env, deps: Deps = defaults()
     const log = deps.log ?? (() => {});
     let body: DecisionsResponse;
     try {
-      body = await loadDecisions(env, deps, deps.projets);
+      body = await loadDecisions(env, deps, (await suivi()).projets);
     } catch {
       return json({ error: 'decisions_unavailable' }, 502);
     }

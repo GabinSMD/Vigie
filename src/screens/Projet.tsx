@@ -6,6 +6,7 @@ import { DecisionCard } from '../components/DecisionCard';
 import { CostGauge } from '../components/CostGauge';
 import { LaunchedList } from '../components/LaunchedRow';
 import { StatusPill } from '../components/StatusPill';
+import { ThreadLink } from '../components/ThreadLink';
 import { ActionButton } from '../components/ActionButton';
 import { answeredWithin, isDecision, needsYou, sortDecisionItems, type DecisionItem } from '../data/decisionState';
 import { useData } from '../data/source';
@@ -174,6 +175,7 @@ function PrTab({ project }: { project: Project }) {
           <Link className="btn" to={`/projets/${project.id}/pr/${pr.number.slice(1)}`}>
             Détail
           </Link>
+          <ThreadLink thread={pr.thread} />
         </ActionRow>
       ))}
 

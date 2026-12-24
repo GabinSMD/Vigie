@@ -19,6 +19,8 @@ export interface ApiPullRequest {
   checks: ApiCheck[];
   /** État de fusion calculé par GitHub ; absent pour un brouillon ou un état que Vigie ne connaît pas. */
   mergeState?: MergeState;
+  /** Fil claude.ai qui a fait la PR, lu dans sa description. */
+  threadUrl?: string;
 }
 
 /** `mergeable_state` de GitHub, en minuscules (`has_hooks` compte comme `clean`). */
@@ -30,8 +32,18 @@ export interface ApiIssue {
   url: string;
 }
 
+/** Projet Claude : regroupe plusieurs dépôts (base privée du Worker, docs/espaces.md). */
+export interface ApiSpace {
+  id: string;
+  name: string;
+  /** Adresse du projet dans claude.ai. */
+  url?: string;
+}
+
 export interface ApiProject {
   id: string;
+  /** `ApiSpace.id` ; absent si le dépôt n'est pas rangé. */
+  spaceId?: string;
   owner: string;
   repo: string;
   name: string;
@@ -46,6 +58,8 @@ export interface ApiProject {
 export interface ProjetsResponse {
   generatedAt: string;
   projects: ApiProject[];
+  /** Dans l'ordre d'affichage. Vide tant que rien n'est rangé. */
+  spaces?: ApiSpace[];
 }
 
 export interface SessionsResponse {

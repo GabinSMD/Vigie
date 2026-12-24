@@ -1,4 +1,5 @@
 import type { ApiCheck, ApiIssue, ApiProject, ApiPullRequest, CiState, MergeState, ProjetsResponse } from '../../src/data/api';
+import { threadUrl } from '../../src/data/threadLink';
 import { errorCode, type GithubClient } from './github';
 
 export interface ProjetConfig {
@@ -6,7 +7,15 @@ export interface ProjetConfig {
   owner: string;
   repo: string;
   nom: string;
+  /** Projet Claude où le dépôt est rangé (base privée). */
+  espaceId?: string;
 }
+
+/**
+ * Sur un dépôt public, n'importe qui peut ouvrir une PR : seuls ces auteurs peuvent poser une décision
+ * ou un lien vers un fil. `Dependabot` n'en fait pas partie.
+ */
+export const TRUSTED = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 
 /** Check-runs d'un commit, tels que GraphQL les rend (états en majuscules). */
 export interface GqlCommitChecks {
@@ -38,7 +47,7 @@ const PROJECT_QUERY = `query Projet($owner: String!, $repo: String!) {
     url
     defaultBranchRef { name }
     pullRequests(states: OPEN, first: 30, orderBy: { field: CREATED_AT, direction: DESC }) {
-      nodes { number title isDraft url baseRefName mergeStateStatus headCommit: commits(last: 1) { nodes { commit { ...CommitChecks } } } }
+      nodes { number title body authorAssociation isDraft url baseRefName mergeStateStatus headCommit: commits(last: 1) { nodes { commit { ...CommitChecks } } } }
     }
     issues(states: OPEN, first: 50, orderBy: { field: CREATED_AT, direction: DESC }) {
       nodes { number title url }
@@ -55,6 +64,8 @@ interface GqlProject {
       nodes: ({
         number: number;
         title: string;
+        body: string | null;
+        authorAssociation: string;
         isDraft: boolean;
         url: string;
         baseRefName: string;
@@ -102,6 +113,7 @@ async function readProject(gh: GithubClient, p: ProjetConfig): Promise<ApiProjec
   const pullRequests: ApiPullRequest[] = repo.pullRequests.nodes.flatMap((pr) => {
     if (!pr) return [];
     const checks = commitChecks(pr.headCommit.nodes[0]?.commit);
+    const thread = TRUSTED.has(pr.authorAssociation) ? threadUrl(pr.body) : undefined;
     const merge = mergeState(pr.mergeStateStatus, pr.isDraft);
     return [{
       number: pr.number,
@@ -112,11 +124,13 @@ async function readProject(gh: GithubClient, p: ProjetConfig): Promise<ApiProjec
       ci: overallCi(checks),
       checks,
       ...(merge ? { mergeState: merge } : {}),
+      ...(thread ? { threadUrl: thread } : {}),
     }];
   });
   const issues: ApiIssue[] = repo.issues.nodes.flatMap((i) => (i ? [{ number: i.number, title: i.title, url: i.url }] : []));
   return {
     id: p.id,
+    ...(p.espaceId ? { spaceId: p.espaceId } : {}),
     owner: p.owner,
     repo: p.repo,
     name: p.nom,
@@ -142,6 +156,7 @@ export async function readProjects(
         log(`projets: ${p.id} : lecture GitHub impossible : ${detail}`);
         return {
           id: p.id,
+          ...(p.espaceId ? { spaceId: p.espaceId } : {}),
           owner: p.owner,
           repo: p.repo,
           name: p.nom,
