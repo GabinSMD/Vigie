@@ -98,20 +98,16 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
     **Le plus simple** : le script `npm run jeton-pilote` (#34), depuis ton Mac, à la racine du dépôt (avec `ssh penny` qui marche) :
 
     ```sh
-    npm run jeton-pilote               # ou --dry-run pour voir ce qu'il ferait, --hote <alias> si penny a un autre nom
+    npm run jeton-pilote -- --sudo     # ou --sudo --dry-run pour voir ce qu'il ferait, --hote <alias> si penny a un autre nom
     ```
 
     Le script relève l'adresse publique de penny, te guide pour créer le jeton dans Cloudflare (permission **Compte → Workers KV Storage → Modifier**, rien d'autre, limité au compte de Vigie, **filtrage IP sur penny**), te demande de le coller sans l'afficher, le vérifie avec l'API Cloudflare (`/user/tokens/verify`, compte, accès au KV de `worker/wrangler.toml`), pose les deux fichiers sur penny, fait un essai bout en bout depuis penny (écrit, relit et supprime la clé `vigie-test-jeton`, jamais `snapshot`), puis propose de ranger le jeton dans Vaultwarden avec `vw.sh ecrire` sur penny (élément « Cloudflare — jeton KV du pilote Vigie », collection « Homelab — infra » du compte machine ; à défaut, `bw` s'il est déverrouillé). Le jeton ne passe que par l'entrée standard de `ssh` ou par le fichier posé : jamais sur le disque du Mac, jamais à l'écran, jamais en argument d'une commande.
 
     Si `penny` n'est pas un alias ssh de ton Mac, donne l'adresse : `npm run jeton-pilote -- --hote root@<adresse Tailscale de penny>`. Les commandes de cette section marchent aussi dans fish : ce qui est entre apostrophes est exécuté par le shell de penny.
 
-    **Dossier du pilote à root** (le pilote tourne en root et `/mnt/ssd/claude-work` est en `root:root 0700`) : l'écriture échoue avec `Permission denied`. Relance avec `--sudo` :
+    **Dossier du pilote à root** : le pilote tourne en root et `/mnt/ssd/claude-work` est en `root:root 0700`. C'est voulu (#86) : le dossier contient des jetons, et rien d'autre que root n'a besoin d'y entrer. Il faut donc `--sudo` ; sans lui, l'écriture échoue avec `Permission denied`. N'ouvre pas les droits du dossier pour contourner l'erreur.
 
-    ```sh
-    npm run jeton-pilote -- --sudo     # ou --sudo --dry-run pour voir ce qu'il ferait
-    ```
-
-    Le script te demande alors le mot de passe sudo de penny, sans l'afficher, et le vérifie avant toute écriture.
+    Avec `--sudo`, le script te demande le mot de passe sudo de penny, sans l'afficher, et le vérifie avant toute écriture.
     - **Transmission** : le mot de passe passe, comme le jeton, par l'entrée standard de `ssh`, jamais en argument. Il est renvoyé ainsi à chaque commande lancée en root : lecture, écriture, test.
     - **Fichiers** : les fichiers posés sont en `root:root 0600`, et le script le vérifie.
     - **Refus** : si sudo refuse, tout s'arrête avant que le jeton soit lu, avec le message de sudo.
@@ -123,7 +119,7 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
 
     Avec le filtrage IP, les appels depuis le Mac peuvent être refusés : par défaut (`--verif auto`), le script vérifie d'abord depuis le Mac, puis reprend toutes les vérifications depuis penny dès que Cloudflare refuse un appel pour cause de filtrage IP (`curl` y lit l'en-tête d'autorisation sur son entrée standard). `--verif penny` va directement sur penny, `--verif mac` n'essaie que le Mac (jeton sans filtrage IP).
 
-    **À la main**, si tu préfères : crée le jeton comme ci-dessus sur <https://dash.cloudflare.com/profile/api-tokens>, puis sur penny :
+    **À la main**, si tu préfères : crée le jeton comme ci-dessus sur <https://dash.cloudflare.com/profile/api-tokens>, puis sur penny, dans un shell root (`sudo bash`) :
 
     ```sh
     cd /mnt/ssd/claude-work/pilote-cloud
@@ -132,17 +128,18 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
     echo '<identifiant du compte>' > cloudflare-account.id
     ```
 
-    Range aussi le jeton dans Vaultwarden, toujours sans le mettre en argument (`vw.sh ecrire` lit un fichier ; on lui passe une copie sans le retour à la ligne final) :
+    Range aussi le jeton dans Vaultwarden, toujours sans le mettre en argument (`vw.sh ecrire` lit un fichier ; on lui passe une copie sans le retour à la ligne final), dans le même shell root :
 
     ```sh
-    ssh penny 'set -eu; umask 077; t=$(mktemp); trap "rm -f \"$t\"" EXIT
+    t=$(mktemp)
     tr -d "\n" < /mnt/ssd/claude-work/pilote-cloud/cloudflare-kv.token > "$t"
-    vw.sh ecrire "Cloudflare — jeton KV du pilote Vigie" pilote-vigie "$t" https://dash.cloudflare.com/profile/api-tokens'
+    vw.sh ecrire "Cloudflare — jeton KV du pilote Vigie" pilote-vigie "$t" https://dash.cloudflare.com/profile/api-tokens
+    rm -f "$t"
     ```
 
-    Une erreur `Failed to link @bitwarden/cli: EEXIST` vient du cache de `bunx` et passe en relançant. Pour le ranger à la main depuis ton Mac, copie-le sans l'afficher : `ssh penny cat /mnt/ssd/claude-work/pilote-cloud/cloudflare-kv.token | tr -d '\n' | pbcopy`. Si le dossier est à root, cette commande ne marche pas (le fichier n'est lisible que par root) : copie le jeton au moment où tu le crées dans Cloudflare.
+    Une erreur `Failed to link @bitwarden/cli: EEXIST` vient du cache de `bunx` et passe en relançant. Pour le ranger à la main, copie le jeton au moment où tu le crées dans Cloudflare : ensuite, seul root peut lire le fichier sur penny.
 
-    **Révoquer**, plus tard et seulement si besoin (fuite, penny remplacé, arrêt de Vigie) : Cloudflare → *Jetons API* → le jeton → *Supprimer*, puis `rm` du fichier sur penny (`sudo rm` si le dossier est à root).
+    **Révoquer**, plus tard et seulement si besoin (fuite, penny remplacé, arrêt de Vigie) : Cloudflare → *Jetons API* → le jeton → *Supprimer*, puis `sudo rm` du fichier sur penny.
   - **Vérifier** : après le passage suivant (de 8 h 13 à 21 h 13, heure de Paris), `https://vigie.<ton-domaine>/api/sessions` renvoie un `snapshotAt` récent.
 
   Pour tester l'écran sans le pilote, tu peux écrire un instantané vide à la main :
