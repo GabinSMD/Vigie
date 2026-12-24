@@ -6,8 +6,12 @@ import { useStore } from '../data/store';
 
 export function Projets() {
   const { state } = useStore();
-  const { live, projects, totalCostToday, snapshotAt, loading, error } = useData();
+  const { live, projects, spaces = [], totalCostToday, snapshotAt, loading, error } = useData();
   const { sessionCap, costCap, threshold } = state.settings;
+  const groups = spaces
+    .map((space) => ({ space, own: projects.filter((p) => p.spaceId === space.id) }))
+    .filter((g) => g.own.length > 0);
+  const others = projects.filter((p) => !groups.some((g) => g.space.id === p.spaceId));
   return (
     <>
       <header className="head">
@@ -36,9 +40,35 @@ export function Projets() {
             <p className="det">Le premier plafond atteint met les sessions en pause.</p>
           </section>
         )}
-        {projects.map((project) => (
-          <ProjectCard key={project.id} project={project} />
+        {groups.map(({ space, own }) => (
+          <section key={space.id} aria-labelledby={`espace-${space.id}`} className="sec mt">
+            <div className="row sp">
+              <h2 id={`espace-${space.id}`} className="h2">
+                {space.name} ({own.length})
+              </h2>
+              {space.url && (
+                <a className="btn sm" href={space.url} target="_blank" rel="noreferrer noopener">
+                  Ouvrir le projet <span className="sr-only">{space.name} (nouvel onglet)</span>
+                </a>
+              )}
+            </div>
+            {own.map((project) => (
+              <ProjectCard key={project.id} project={project} heading="h3" />
+            ))}
+          </section>
         ))}
+        {groups.length === 0
+          ? others.map((project) => <ProjectCard key={project.id} project={project} />)
+          : others.length > 0 && (
+              <section aria-labelledby="espace-autres" className="sec mt">
+                <h2 id="espace-autres" className="h2">
+                  Autres dépôts ({others.length})
+                </h2>
+                {others.map((project) => (
+                  <ProjectCard key={project.id} project={project} heading="h3" />
+                ))}
+              </section>
+            )}
       </div>
     </>
   );

@@ -332,3 +332,44 @@ describe('PR prête mais bloquée côté GitHub (issue #95)', () => {
     expect(item?.kind === 'pr' && item.detail).toBe(expected);
   });
 });
+
+describe('rangement par projet Claude', () => {
+  const PROJET = 'https://claude.ai/code/project/chan_01AB';
+  const FIL = `${PROJET}?thread=cmsg_01CD`;
+  const [vigie, treizero] = projets.projects as [ProjetsResponse['projects'][number], ProjetsResponse['projects'][number]];
+  const rangés: ProjetsResponse = {
+    ...projets,
+    spaces: [{ id: 'vide', name: 'Sans dépôt' }, { id: 'a', name: 'Alpha', url: PROJET }],
+    projects: [
+      { ...vigie, spaceId: 'a', pullRequests: [{ ...vigie.pullRequests[0]!, threadUrl: FIL }, vigie.pullRequests[1]!] },
+      treizero,
+    ],
+  };
+  const show = (hash: string) => {
+    window.location.hash = hash;
+    return render(
+      <DataSetProvider value={buildLiveData(rangés, sessions, NOW)}>
+        <StoreProvider>
+          <HashRouter>
+            <Shell />
+          </HashRouter>
+        </StoreProvider>
+      </DataSetProvider>,
+    );
+  };
+
+  it('Projets : un groupe par projet Claude, le reste dans « Autres dépôts »', () => {
+    show('#/projets');
+    const alpha = screen.getByRole('region', { name: 'Alpha (1)' });
+    expect(within(alpha).getByRole('heading', { level: 3, name: 'Vigie' })).toBeInTheDocument();
+    expect(within(alpha).getByRole('link', { name: 'Ouvrir le projet Alpha (nouvel onglet)' })).toHaveAttribute('href', PROJET);
+    expect(within(screen.getByRole('region', { name: 'Autres dépôts (1)' })).getByText('treizero')).toBeInTheDocument();
+    expect(screen.queryByText(/Sans dépôt/)).not.toBeInTheDocument();
+  });
+
+  it('PR : ouvre son fil, ou le projet quand la PR ne dit pas son fil', () => {
+    show('#/projets/vigie/pr');
+    expect(screen.getByRole('link', { name: 'Ouvrir le fil (nouvel onglet)' })).toHaveAttribute('href', FIL);
+    expect(screen.getByRole('link', { name: 'Ouvrir le projet (nouvel onglet)' })).toHaveAttribute('href', PROJET);
+  });
+});

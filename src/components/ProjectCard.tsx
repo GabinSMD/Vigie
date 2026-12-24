@@ -6,14 +6,14 @@ import { CostGauge } from './CostGauge';
 import { StatusPill } from './StatusPill';
 
 /** Une carte par projet : nom, pastille, compteurs, jauge de coût. Toute la carte est le lien. */
-export function ProjectCard({ project }: { project: Project }) {
+export function ProjectCard({ project, heading: Heading = 'h2' }: { project: Project; heading?: 'h2' | 'h3' }) {
   const { settings } = useStore().state;
   const { live } = useData();
   const cap = settings.projectCaps[project.id] ?? project.costCap;
   return (
     <Link className="card" to={`/projets/${project.id}`}>
       <div className="row sp">
-        <h2 className="h2">{project.name}</h2>
+        <Heading className="h2">{project.name}</Heading>
         <StatusPill status={project.status} label={project.statusLabel} />
       </div>
       <p className="det">{project.line}</p>

@@ -4,6 +4,7 @@ import { ActionRow } from '../components/ActionRow';
 import { DecisionCard } from '../components/DecisionCard';
 import { Icon } from '../components/Icon';
 import { LaunchedList } from '../components/LaunchedRow';
+import { ThreadLink } from '../components/ThreadLink';
 import { ActionButton } from '../components/ActionButton';
 import { consigneClosed } from '../data/consigne';
 import { answeredWithin, isDecision, needsYou, sortDecisionItems, type DecisionItem } from '../data/decisionState';
@@ -108,7 +109,8 @@ export function Accueil() {
             </Link>
           </ActionRow>
         );
-      case 'pr':
+      case 'pr': {
+        const pr = findPullRequest(item.projectId, item.prNumber.slice(1));
         return (
           <ActionRow
             key={item.id}
@@ -125,7 +127,7 @@ export function Accueil() {
             {live ? (
               <a
                 className={pri}
-                href={findPullRequest(item.projectId, item.prNumber.slice(1))?.url}
+                href={pr?.url}
                 target="_blank"
                 rel="noreferrer noopener"
               >
@@ -139,8 +141,10 @@ export function Accueil() {
             <Link className="btn" to={`/projets/${item.projectId}/pr/${item.prNumber.slice(1)}`}>
               Ouvrir la relecture
             </Link>
+            <ThreadLink thread={pr?.thread} />
           </ActionRow>
         );
+      }
       case 'decision':
         return <DecisionCard key={item.id} item={item} primary={item.id === primaryId} disabled={offline} compact />;
     }

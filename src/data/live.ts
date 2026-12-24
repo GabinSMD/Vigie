@@ -3,12 +3,14 @@ import type { ApiProject, ApiPullRequest, Decision, MergeState, DecisionsRespons
 import { IMPLICIT_OPTIONS } from './decision';
 import { toDecisionItem } from './decisionState';
 import type { SnapshotDeliverable, SnapshotQuestion, SnapshotSession } from './snapshot';
-import type { ActionItem, HandledPr, Project, PullRequest, Session, Status } from './types';
+import type { ActionItem, HandledPr, Project, PullRequest, Session, Space, Status } from './types';
 
 /** Ensemble de données que lit l'app, venu de `mock.ts` ou de l'API. */
 export interface DataSet {
   mode: 'mock' | 'live';
   projects: Project[];
+  /** Projets Claude, dans l'ordre d'affichage. Absent ou vide : les dépôts s'affichent sans regroupement. */
+  spaces?: Space[];
   sessions: Session[];
   pullRequests: PullRequest[];
   actionItems: ActionItem[];
@@ -33,7 +35,7 @@ const prStatus = (pr: ApiPullRequest): { status: Status; label: string; line: st
 const checkLabel = { success: 'Réussie', failure: 'En échec', pending: 'En cours', none: 'Aucune' } as const;
 const checkStatus = { success: 'ok', failure: 'bloque', pending: 'attention', none: 'neutre' } as const;
 
-function mapPr(project: ApiProject, pr: ApiPullRequest, sessions: Session[]): PullRequest {
+function mapPr(project: ApiProject, pr: ApiPullRequest, sessions: Session[], space?: Space): PullRequest {
   const number = `#${pr.number}`;
   const { status, label, line } = prStatus(pr);
   const guards: string[] = [];
@@ -54,6 +56,11 @@ function mapPr(project: ApiProject, pr: ApiPullRequest, sessions: Session[]): Pu
     draft: pr.draft,
     ...(pr.mergeState ? { mergeState: pr.mergeState } : {}),
     url: pr.url,
+    ...(pr.threadUrl
+      ? { thread: { url: pr.threadUrl, kind: 'fil' as const } }
+      : space?.url
+        ? { thread: { url: space.url, kind: 'projet' as const } }
+        : {}),
   };
 }
 
@@ -172,10 +179,11 @@ export function buildLiveData(
   const handledPrs: HandledPr[] = [];
   const handledIds = new Set<string>();
 
+  const spaces: Space[] = projets.spaces ?? [];
   const pullRequests: PullRequest[] = [];
   const projects: Project[] = projets.projects.map((p) => {
     const own = sessions.filter((s) => s.projectId === p.id);
-    const prs = p.pullRequests.map((pr) => mapPr(p, pr, sessions));
+    const prs = p.pullRequests.map((pr) => mapPr(p, pr, sessions, spaces.find((s) => s.id === p.spaceId)));
     pullRequests.push(...prs);
     for (const pr of p.pullRequests) {
       const entry = handledEntries.get(`${p.owner.toLowerCase()}/${p.repo.toLowerCase()}#${pr.number}`);
@@ -189,6 +197,7 @@ export function buildLiveData(
     const status: Status = blocked ? 'bloque' : attention ? 'attention' : 'neutre';
     return {
       id: p.id,
+      ...(p.spaceId ? { spaceId: p.spaceId } : {}),
       name: p.name,
       status,
       /* Une pastille neutre exige un libellé (StatusPill) : sans lui, l'écran entier plante. */
@@ -232,5 +241,5 @@ export function buildLiveData(
     }
   }
 
-  return { mode: 'live', projects, sessions, pullRequests, actionItems, handledPrs, snapshotAt: sessionsResponse.snapshotAt, loading: false, error: null };
+  return { mode: 'live', projects, spaces, sessions, pullRequests, actionItems, handledPrs, snapshotAt: sessionsResponse.snapshotAt, loading: false, error: null };
 }
