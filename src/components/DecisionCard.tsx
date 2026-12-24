@@ -250,8 +250,7 @@ function Tags({ decision, projectUrl }: { decision: Decision; projectUrl?: strin
         const text = `${l.kind === 'pr' ? 'PR' : 'issue'} #${l.number}`;
         return projectUrl ? (
           <a key={text} className="tag-link" href={`${projectUrl}/${l.kind === 'pr' ? 'pull' : 'issues'}/${l.number}`} target="_blank" rel="noreferrer noopener">
-            {text}
-            <span className="sr-only"> (nouvel onglet)</span>
+            {text} <span className="sr-only">(nouvel onglet)</span>
           </a>
         ) : (
           <span key={text} className="tag code">
