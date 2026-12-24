@@ -175,7 +175,7 @@ Si tu préfères tout faire toi-même, ou si le script bloque sur une étape. Ga
 
 1. GitHub → *Settings* → *Developer settings* → *GitHub Apps* → **New GitHub App**.
 2. Nom : `Vigie` (ou `Vigie-Gabin` si pris). *Homepage URL* : l'adresse de ton dépôt. Décoche **Webhook → Active**.
-3. **Permissions de dépôt, toutes en « Read-only »** : Contents, Pull requests, Issues, Checks, Metadata (automatique). Aucune autre permission, aucune « Write ».
+3. **Permissions de dépôt, toutes en « Read-only »** : Contents, Pull requests, Issues, Checks, Metadata (automatique). **Permission d'organisation, « Read-only »** : Projects, pour lire l'état des issues (colonne « Status » de leur tableau) ; sans elle, les issues s'affichent sans état. Aucune autre permission, aucune « Write ».
 4. *Where can this GitHub App be installed?* → **Any account**.
 5. **Create GitHub App**. Note l'**App ID** : c'est `GITHUB_APP_ID`.
 6. *Private keys* → **Generate a private key**. Garde le `.pem` hors du dépôt.

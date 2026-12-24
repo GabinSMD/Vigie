@@ -61,6 +61,8 @@ export interface Issue {
   number: string;
   title: string;
   url?: string;
+  /** Colonne du tableau GitHub Projects, si elle est connue. */
+  state?: string;
 }
 
 export interface CostLine {

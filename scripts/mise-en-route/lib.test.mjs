@@ -101,7 +101,7 @@ describe('manifeste de la GitHub App', () => {
   const manifest = buildManifest({ homepage: 'https://github.com/GabinSMD/Vigie', redirectUrl: 'http://127.0.0.1:4567/callback' });
 
   it('ne demande que de la lecture', () => {
-    expect(manifest.default_permissions).toEqual({ contents: 'read', pull_requests: 'read', issues: 'read', checks: 'read', metadata: 'read' });
+    expect(manifest.default_permissions).toEqual({ contents: 'read', pull_requests: 'read', organization_projects: 'read', issues: 'read', checks: 'read', metadata: 'read' });
     expect(Object.values(manifest.default_permissions).every((v) => v === 'read')).toBe(true);
     expect(JSON.stringify(manifest)).not.toMatch(/write|admin/);
     expect(Object.isFrozen(APP_PERMISSIONS)).toBe(true);

@@ -17,6 +17,8 @@ export interface FakeRepo {
   issues?: Record<string, unknown>[];
   /** Check-runs par sha de commit. */
   checks?: Record<string, FakeRun[]>;
+  /** Colonnes du tableau GitHub Projects, dans l'ordre ; une issue y est par son champ `status`. Absent : lecture refusée. */
+  board?: string[];
   /** Réponse HTTP 500. */
   fail?: boolean;
   /** Réponse 200 avec une erreur GraphQL de ce type (ex. `NOT_FOUND`). */
@@ -74,10 +76,25 @@ function projet(full: string, repo: FakeRepo) {
         })),
       },
       issues: {
-        nodes: (repo.issues ?? []).filter(isIssue).slice(0, 50).map((i) => ({ number: i.number, title: i.title, url: i.html_url })),
+        totalCount: (repo.issues ?? []).filter(isIssue).length,
+        nodes: (repo.issues ?? []).filter(isIssue).slice(0, 100).map((i) => ({ number: i.number, title: i.title, url: i.html_url })),
       },
     },
   };
+}
+
+function states(repo: FakeRepo) {
+  const options = (repo.board ?? []).map((name) => ({ name }));
+  const nodes = (repo.issues ?? []).filter(isIssue).map((i) => ({
+    number: i.number,
+    projectItems: {
+      nodes: [
+        { project: { closed: true }, fieldValueByName: { name: 'Ancien tableau', field: { options: [] } } },
+        ...(i.status ? [{ project: { closed: false }, fieldValueByName: { name: i.status, field: { options } } }] : []),
+      ],
+    },
+  }));
+  return { repository: { issues: { nodes } } };
 }
 
 function decisions(repo: FakeRepo) {
@@ -123,6 +140,10 @@ export function fakeGithub(repos: Record<string, FakeRepo>, opts: { tokenExpires
     if (repo.throws) throw new Error(repo.throws);
     if (repo.fail) return new Response('{}', { status: 500 });
     if (repo.graphqlError) return ok({ data: { repository: null }, errors: [{ type: repo.graphqlError, message: 'refusé' }] });
+    if (/^\s*query EtatIssues\b/.test(query)) {
+      if (!repo.board) return ok({ data: { repository: null }, errors: [{ type: 'FORBIDDEN', message: 'Resource not accessible by integration' }] });
+      return ok({ data: states(repo) });
+    }
     if (/^\s*query Projet\b/.test(query)) return ok({ data: projet(full, repo) });
     if (/^\s*query Decisions\b/.test(query)) return ok({ data: decisions(repo) });
     return ok({ errors: [{ type: 'PARSE', message: 'requête inconnue du faux GitHub' }] });
