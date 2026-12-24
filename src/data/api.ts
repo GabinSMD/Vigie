@@ -58,6 +58,8 @@ export interface ApiProject {
   issues: ApiIssue[];
   /** Nombre total d'issues ouvertes. */
   issueCount?: number;
+  /** Dépôt d'un compte personnel : GitHub ne laisse aucune application lire ses tableaux. */
+  personal?: boolean;
   /** GitHub a refusé l'état des issues à une organisation : le droit « Projects » n'y est pas accepté. */
   statesRefused?: boolean;
   /** Dépôt ajouté depuis Vigie, donc absent de `config/projets.json` : il peut être retiré. */

@@ -371,7 +371,7 @@ describe('GET /api/projets : état des issues (tableau GitHub Projects)', () => 
   };
 
   it('donne la colonne et sa place ; ignore un tableau fermé ; une issue hors tableau reste sans état', async () => {
-    const { project, logs } = await read({ board: ['À faire', 'En cours'], issues: [issue(1, 'En cours'), issue(2, 'À faire'), issue(3)] });
+    const { project, logs } = await read({ org: true, board: ['À faire', 'En cours'], issues: [issue(1, 'En cours'), issue(2, 'À faire'), issue(3)] });
     expect(project.issueCount).toBe(3);
     expect(project.issues.map((i) => [i.number, i.state, i.stateRank])).toEqual([
       [1, 'En cours', 1],
@@ -382,14 +382,27 @@ describe('GET /api/projets : état des issues (tableau GitHub Projects)', () => 
   });
 
   it('sans la permission « Projects », garde les issues sans état et le dit au journal', async () => {
-    const { project, logs } = await read({ issues: [issue(1)] });
+    const { project, logs } = await read({ org: true, issues: [issue(1)] });
     expect(project.error).toBeUndefined();
     expect(project.issues).toEqual([{ number: 1, title: 'Issue 1', url: 'https://github.com/GabinSMD/Vigie/issues/1' }]);
     expect(logs[0]).toContain('état des issues illisible : github_403');
-    // Rien à accepter sur un compte personnel ; à signaler pour une organisation.
-    expect(project.statesRefused).toBeUndefined();
-    expect((await read({ org: true, issues: [issue(1)] })).project.statesRefused).toBe(true);
+    expect(project.statesRefused).toBe(true);
     expect((await read({ org: true, board: ['À faire'], issues: [issue(1)] })).project.statesRefused).toBeUndefined();
+  });
+
+  it('compte personnel : lit les étiquettes et ne demande pas le tableau, que GitHub refuse aux applications', async () => {
+    const label = (number: number, ...names: string[]) => ({ ...issue(number), labels: names.map((name) => ({ name })) });
+    const { project, calls, logs } = await read({ issues: [label(1, 'bug', 'état: en cours'), label(2, 'Etat : À faire'), label(3, 'étatique')] });
+    expect(project.issues.map((i) => i.state)).toEqual(['En cours', 'À faire', undefined]);
+    expect(project).toMatchObject({ personal: true });
+    expect(project.statesRefused).toBeUndefined();
+    expect(calls.filter((c) => c.url.endsWith('/graphql'))).toHaveLength(1);
+    expect(logs).toEqual([]);
+  });
+
+  it("le tableau d'une organisation l'emporte sur l'étiquette", async () => {
+    const { project } = await read({ org: true, board: ['En cours'], issues: [{ ...issue(1, 'En cours'), labels: [{ name: 'état: plus tard' }] }, { ...issue(2), labels: [{ name: 'état: plus tard' }] }] });
+    expect(project.issues.map((i) => i.state)).toEqual(['En cours', 'Plus tard']);
   });
 
   it('sans issue ouverte, ne fait pas de seconde lecture', async () => {

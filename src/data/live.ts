@@ -64,6 +64,7 @@ function mapRepo(p: ApiProject, space: Space | undefined): Repo {
     })),
     issues: byState(p.issues).map(({ number, title, url, state }) => ({ number, title, url, ...(state ? { state } : {}) })),
     issueCount: p.issueCount ?? p.issues.length,
+    ...(p.personal ? { personal: true } : {}),
     ...(p.statesRefused ? { statesRefused: true } : {}),
   };
 }

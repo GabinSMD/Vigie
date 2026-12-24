@@ -21,6 +21,8 @@ export function Reglages() {
   const [theme, setTheme] = useState(savedTheme);
   const unreadable = repos.filter((r) => r.unreadable);
   const statesRead = repos.some((r) => r.issues.some((i) => i.state));
+  /* Issues d'un compte personnel sans étiquette « état: … » : aucun droit ne peut les faire lire. */
+  const unlabelled = repos.some((r) => r.personal && r.issues.some((i) => !i.state));
   const refused = [...new Set(repos.filter((r) => r.statesRefused).map((r) => r.fullName.split('/')[0]!))];
   return (
     <>
@@ -65,11 +67,13 @@ export function Reglages() {
                   detail={
                     refused.length
                       ? `Droit « Projects » à accepter sur GitHub : ${refused.join(', ')}`
-                      : statesRead
-                        ? 'Lu dans les tableaux GitHub Projects'
-                        : "Aucune issue ouverte n'est dans un tableau GitHub Projects lisible"
+                      : unlabelled
+                        ? "GitHub ne laisse pas Vigie lire les tableaux d'un compte personnel. Une étiquette « état: en cours » sur l'issue suffit."
+                        : statesRead
+                          ? 'Lu dans les tableaux et les étiquettes GitHub'
+                          : "Aucune issue ouverte n'a d'état sur GitHub"
                   }
-                  side={refused.length ? <StatusPill status="attention" label="Refusé" /> : statesRead ? <StatusPill status="ok" label="Lu" /> : <StatusPill status="neutre" label="Sans tableau" />}
+                  side={refused.length ? <StatusPill status="attention" label="Refusé" /> : unlabelled ? <StatusPill status="neutre" label="Partiel" /> : statesRead ? <StatusPill status="ok" label="Lu" /> : <StatusPill status="neutre" label="Aucun" />}
                 />
               </ul>
               <External href="https://github.com/settings/installations" className="btn full">

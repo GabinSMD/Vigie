@@ -54,7 +54,7 @@ const PROJECT_QUERY = `query Projet($owner: String!, $repo: String!) {
     }
     issues(states: OPEN, first: 100, orderBy: { field: CREATED_AT, direction: DESC }) {
       totalCount
-      nodes { number title url }
+      nodes { number title url labels(first: 20) { nodes { name } } }
     }
   }
 }
@@ -78,7 +78,7 @@ interface GqlProject {
         headCommit: { nodes: ({ commit: GqlCommitChecks } | null)[] };
       } | null)[];
     };
-    issues: { totalCount: number; nodes: ({ number: number; title: string; url: string } | null)[] };
+    issues: { totalCount: number; nodes: ({ number: number; title: string; url: string; labels: { nodes: ({ name: string } | null)[] } | null } | null)[] };
   } | null;
 }
 
@@ -141,6 +141,15 @@ async function readStates(gh: GithubClient, p: ProjetConfig, log: (line: string)
   return states;
 }
 
+/** Étiquette « état: en cours » : l'état d'une issue hors de tout tableau lisible. */
+function labelState(labels: ({ name: string } | null)[]): IssueState {
+  for (const label of labels) {
+    const name = /^[ée]tat\s*:\s*(\S.*)$/iu.exec(label?.name.normalize('NFC') ?? '')?.[1]?.trim();
+    if (name) return { state: name[0]!.toUpperCase() + name.slice(1) };
+  }
+  return {};
+}
+
 const OK = new Set(['success', 'neutral', 'skipped']);
 
 /** État d'un check-run : réussi, en échec, ou en cours (pas fini). */
@@ -170,7 +179,7 @@ export function overallCi(checks: ApiCheck[]): CiState {
   return 'success';
 }
 
-/** Une lecture GitHub par projet, deux s'il a des issues ouvertes, quel que soit le nombre de PR (limite de sous-requêtes du Worker). */
+/** Une lecture GitHub par projet, deux pour une organisation s'il a des issues ouvertes, quel que soit le nombre de PR (limite de sous-requêtes du Worker). */
 async function readProject(gh: GithubClient, p: ProjetConfig, log: (line: string) => void, withStates: boolean): Promise<ApiProject> {
   const { repository: repo } = await gh.graphql<GqlProject>(p.owner, PROJECT_QUERY, { owner: p.owner, repo: p.repo });
   if (!repo) throw new Error('github_404');
@@ -191,8 +200,10 @@ async function readProject(gh: GithubClient, p: ProjetConfig, log: (line: string
       ...(thread ? { threadUrl: thread } : {}),
     }];
   });
-  const states = withStates && repo.issues.nodes.length > 0 ? await readStates(gh, p, log) : null;
-  const issues: ApiIssue[] = repo.issues.nodes.flatMap((i) => (i ? [{ number: i.number, title: i.title, url: i.url, ...(states instanceof Map ? states.get(i.number) : {}) }] : []));
+  // GitHub ne laisse aucune application lire le tableau d'un compte personnel : inutile de le demander.
+  const personal = repo.owner.__typename === 'User';
+  const states = withStates && !personal && repo.issues.nodes.length > 0 ? await readStates(gh, p, log) : null;
+  const issues: ApiIssue[] = repo.issues.nodes.flatMap((i) => (i ? [{ number: i.number, title: i.title, url: i.url, ...((states instanceof Map && states.get(i.number)) || labelState(i.labels?.nodes ?? [])) }] : []));
   return {
     id: p.id,
     ...(p.espaceId ? { spaceId: p.espaceId } : {}),
@@ -205,8 +216,8 @@ async function readProject(gh: GithubClient, p: ProjetConfig, log: (line: string
     pullRequests,
     issues,
     issueCount: repo.issues.totalCount,
-    // Le droit « Projects » n'existe que pour une organisation : rien à accepter sur un compte personnel.
-    ...(states === 'refuse' && repo.owner.__typename === 'Organization' ? { statesRefused: true } : {}),
+    ...(personal ? { personal: true } : {}),
+    ...(states === 'refuse' ? { statesRefused: true } : {}),
   };
 }
 
