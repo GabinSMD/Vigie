@@ -22,7 +22,6 @@ const respond = (body: unknown, status = 200) => new Response(JSON.stringify(bod
 const project = { id: 'x', owner: 'e', repo: 'x', name: 'x', url: '', defaultBranch: null, pullRequests: [], issues: [] };
 const ok: Record<string, () => Response> = {
   '/api/projets': () => respond({ generatedAt: '2026-12-24T14:00:00Z', projects: [project] }),
-  '/api/sessions': () => respond({ snapshotAt: null, snapshot: null }),
   '/api/decisions': () => respond({ generatedAt: '', snapshotAt: null, decisions: [], errors: [] }),
 };
 function start(overrides: Record<string, () => Response> = {}) {
@@ -51,11 +50,11 @@ describe('DataProvider', () => {
   it('accepte « / » : l\'API est lue sur la même origine', async () => {
     const { fetch } = start();
     expect(await screen.findByText('1 dépôts')).toBeInTheDocument();
-    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/projets', '/api/sessions', '/api/decisions']);
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(['/api/projets', '/api/decisions']);
   });
 
-  it('sans l\'instantané ni les décisions, le reste s\'affiche et le manque est dit', async () => {
-    start({ '/api/sessions': () => respond({}, 502), '/api/decisions': () => respond({}, 502) });
+  it('sans les décisions, le reste s\'affiche et le manque est dit', async () => {
+    start({ '/api/decisions': () => respond({}, 502) });
     expect(await screen.findByText('1 dépôts')).toBeInTheDocument();
     expect(screen.getByText(/questions en attente n'ont pas pu être lues/)).toBeInTheDocument();
   });
@@ -69,12 +68,25 @@ describe('DataProvider', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['le Worker répond 401', () => respond({ error: 'unauthorized' }, 401)],
+    ['Access renvoie vers sa page de connexion', () => ({ type: 'opaqueredirect', status: 0, ok: false }) as Response],
+  ])('connexion expirée (%s) : le bouton recharge la page', async (_name, expired) => {
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    const { fetch } = start({ '/api/projets': expired });
+    await userEvent.click(await screen.findByRole('button', { name: 'Se reconnecter' }));
+    expect(reload).toHaveBeenCalledOnce();
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.calls[0]![1]).toMatchObject({ redirect: 'manual' });
+  });
+
   it('de retour sur l\'app, relit ce qui a vieilli et garde les données si ça échoue', async () => {
     const { fetch, routes } = start();
     await screen.findByText('1 dépôts');
     const back = () => act(async () => void document.dispatchEvent(new Event('visibilitychange')));
     await back();
-    expect(fetch).toHaveBeenCalledTimes(3);
+    expect(fetch).toHaveBeenCalledTimes(2);
     routes['/api/projets'] = () => respond({}, 502);
     const later = Date.now() + STALE_MS + 1;
     vi.spyOn(Date, 'now').mockReturnValue(later);
@@ -88,11 +100,11 @@ describe('DataProvider', () => {
     await screen.findByText('1 dépôts');
     await userEvent.click(screen.getByRole('button', { name: 'retirer' }));
     await waitFor(() => expect(saved).toEqual({ ok: true, id: 'x' }));
-    expect(fetch.mock.calls[3]).toEqual([
+    expect(fetch.mock.calls[2]).toEqual([
       '/api/rangement',
       { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{"action":"retirer-depot","id":"x"}' },
     ]);
-    expect(fetch).toHaveBeenCalledTimes(7);
+    expect(fetch).toHaveBeenCalledTimes(5);
   });
 
   it('une modification refusée rend le message du Worker, sans relire', async () => {
@@ -100,6 +112,6 @@ describe('DataProvider', () => {
     await screen.findByText('1 dépôts');
     await userEvent.click(screen.getByRole('button', { name: 'retirer' }));
     await waitFor(() => expect(saved).toEqual({ ok: false, message: 'Non.' }));
-    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 });

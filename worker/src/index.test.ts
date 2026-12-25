@@ -1,6 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { handle, route, type Env } from './index';
+import { handle as handleRaw, route, type Env } from './index';
 import { createAppJwt } from './github';
+import { AUD, CERTS_URL, MOI, TEAM, claims, handleAsMe as handle, makeTeam } from './test/access';
+import { resetAccessCache } from './access';
 import { fakeGithub as fake, writes } from './test/github';
 
 let pem = '';
@@ -326,6 +328,27 @@ describe('routage', () => {
   });
 });
 
+describe('identité sur les lectures', () => {
+  it.each(['/api/projets', '/api/sessions', '/api/decisions'])('%s : ta seule adresse, sans rien lire avant', async (path) => {
+    resetAccessCache();
+    const team = await makeTeam();
+    const gh = fakeGithub();
+    const env = { ...makeEnv(), ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD, ACCESS_ALLOWED_EMAIL: MOI };
+    const deps = { fetch: async (input: string, init?: RequestInit) => (input === CERTS_URL ? new Response(JSON.stringify(team.certs)) : gh.fetch(input, init)), projets, now: () => NOW };
+    const read = async (who: Parameters<typeof claims>[1] | null, e: Env = env) => {
+      const headers: Record<string, string> = who ? { 'Cf-Access-Jwt-Assertion': await team.sign(claims(NOW.getTime(), who)) } : {};
+      return (await handleRaw(new Request(`https://vigie.example.org${path}`, { headers }), e, deps)).status;
+    };
+    expect(await read(null)).toBe(401);
+    expect(await read({ email: 'autre@example.org' })).toBe(403);
+    expect(await read({ common_name: 'pilote.access' })).toBe(403);
+    expect(await read({ email: MOI }, { ...env, ACCESS_ALLOWED_EMAIL: undefined })).toBe(401);
+    expect(gh.calls).toEqual([]);
+    expect(await read({ email: MOI })).toBe(200);
+    resetAccessCache();
+  });
+});
+
 describe('static assets', () => {
   it('sert l\'app depuis ASSETS et garde /api/* pour l\'API', async () => {
     const seen: string[] = [];
@@ -336,7 +359,7 @@ describe('static assets', () => {
     const asset = await route(new Request('https://vigie.example.org/assets/index.js'), env);
     expect(asset.status).toBe(200);
     const api = await route(new Request('https://vigie.example.org/api/sessions'), env);
-    expect(await api.json()).toEqual({ snapshotAt: null, snapshot: null });
+    expect(api.status).toBe(401);
     expect((await route(new Request('https://vigie.example.org/api/autre'), env)).status).toBe(404);
     expect(seen).toEqual(['/', '/assets/index.js']);
   });

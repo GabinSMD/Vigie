@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { ApiError, DecisionsResponse, ProjetsResponse, RangementRequest, RangementResponse, SessionsResponse } from './api';
+import type { ApiError, DecisionsResponse, ProjetsResponse, RangementRequest, RangementResponse } from './api';
 import { buildLiveData, emptyData, type DataSet } from './live';
 import { mockData } from './mock';
 
@@ -12,6 +12,8 @@ export interface Source extends DataSet {
   loading: boolean;
   /** La dernière lecture a échoué ; les données précédentes, s'il y en a, restent affichées. */
   failed: boolean;
+  /** L'échec vient de la connexion à Vigie, expirée : il faut recharger la page pour se reconnecter. */
+  expired: boolean;
   reload: () => Promise<void>;
   /** Modifie le rangement par projet Claude, puis relit tout. */
   save: (request: RangementRequest) => Promise<SaveResult>;
@@ -22,6 +24,7 @@ const demo: Source = {
   ...mockData,
   loading: false,
   failed: false,
+  expired: false,
   reload: async () => {},
   save: async () => ({ ok: false, message: "Démonstration : rien n'est enregistré." }),
 };
@@ -31,8 +34,15 @@ const DataContext = createContext<Source>(demo);
 /** De retour sur l'app après ce délai, les données sont relues. */
 export const STALE_MS = 60_000;
 
+class ExpiredError extends Error {}
+
+/**
+ * Connexion expirée : Cloudflare Access renvoie vers sa page de connexion, et le Worker répond 401.
+ * L'API ne redirige jamais d'elle-même : `redirect: 'manual'` suffit à reconnaître le premier cas.
+ */
 async function getJson<T>(base: string, path: string): Promise<T> {
-  const response = await fetch(`${base}${path}`, { credentials: 'include' });
+  const response = await fetch(`${base}${path}`, { credentials: 'include', redirect: 'manual' });
+  if (response.type === 'opaqueredirect' || response.status === 401) throw new ExpiredError(path);
   if (!response.ok) throw new Error(`${path} : erreur ${response.status}`);
   return (await response.json()) as T;
 }
@@ -43,7 +53,7 @@ async function getJson<T>(base: string, path: string): Promise<T> {
  */
 export function DataProvider({ children, apiUrl = import.meta.env.VITE_API_URL as string | undefined }: { children: ReactNode; apiUrl?: string }) {
   const base = apiUrl?.replace(/\/$/, '');
-  const [state, setState] = useState<DataSet & { loading: boolean; failed: boolean }>({ ...emptyData, loading: true, failed: false });
+  const [state, setState] = useState<DataSet & { loading: boolean; failed: boolean; expired: boolean }>({ ...emptyData, loading: true, failed: false, expired: false });
   /* Seule la lecture la plus récente compte : une réponse lente n'écrase pas la suivante. */
   const run = useRef(0);
   const lastRead = useRef(0);
@@ -53,15 +63,14 @@ export function DataProvider({ children, apiUrl = import.meta.env.VITE_API_URL a
     const id = ++run.current;
     lastRead.current = Date.now();
     try {
-      const [projets, sessions, decisions] = await Promise.all([
+      const [projets, decisions] = await Promise.all([
         getJson<ProjetsResponse>(base, '/api/projets'),
-        /* Sans l'instantané du pilote ou les décisions, les PR et les issues s'affichent quand même. */
-        getJson<SessionsResponse>(base, '/api/sessions').catch((): SessionsResponse => ({ snapshotAt: null, snapshot: null })),
+        /* Sans les décisions, les PR et les issues s'affichent quand même. */
         getJson<DecisionsResponse>(base, '/api/decisions').catch(() => null),
       ]);
-      if (id === run.current) setState({ ...buildLiveData(projets, sessions, decisions), loading: false, failed: false });
-    } catch {
-      if (id === run.current) setState((s) => ({ ...s, loading: false, failed: true }));
+      if (id === run.current) setState({ ...buildLiveData(projets, decisions), loading: false, failed: false, expired: false });
+    } catch (error) {
+      if (id === run.current) setState((s) => ({ ...s, loading: false, failed: true, expired: error instanceof ExpiredError }));
     }
   }, [base]);
 

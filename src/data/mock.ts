@@ -1,4 +1,4 @@
-import type { ApiIssue, ApiProject, ApiPullRequest, DecisionsResponse, ProjetsResponse, SessionsResponse } from './api';
+import type { ApiIssue, ApiProject, ApiPullRequest, DecisionsResponse, ProjetsResponse } from './api';
 import { buildLiveData } from './live';
 
 /* Données fictives, dans la forme exacte de l'API : la démonstration passe par le même code que les vraies données. */
@@ -72,8 +72,6 @@ const projets: ProjetsResponse = {
   ],
 };
 
-const sessions: SessionsResponse = { snapshotAt: null, snapshot: null };
-
 const decisions: DecisionsResponse = {
   generatedAt: NOW,
   snapshotAt: null,
@@ -98,4 +96,4 @@ const decisions: DecisionsResponse = {
   ],
 };
 
-export const mockData = buildLiveData(projets, sessions, decisions, new Date(NOW));
+export const mockData = buildLiveData(projets, decisions, new Date(NOW));

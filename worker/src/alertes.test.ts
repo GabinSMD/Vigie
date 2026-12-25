@@ -236,13 +236,13 @@ describe('passage planifié', () => {
     expect(sent[0]!.body.split('\n')).toHaveLength(5);
   });
 
-  it("ne dit rien d'une PR que le pilote suit", async () => {
+  it("alerte aussi pour une PR que l'instantané du pilote dit suivie", async () => {
     const { abonner, tick, repos, sent, state } = setup();
     await abonner();
     state.snapshot = JSON.stringify({ version: 1, generatedAt: state.now.toISOString(), sessions: [], pullRequests: [{ repo: REPO, number: 7, handledBy: 'pilote', reason: 'Réparation en cours' }] });
     repos[REPO] = depot(pr(7, 'echec'));
     await tick(4);
-    expect(sent).toEqual([]);
+    expect(sent).toHaveLength(1);
   });
 
   it('attend le matin, heure de Paris', async () => {

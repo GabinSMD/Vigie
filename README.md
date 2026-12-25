@@ -14,7 +14,7 @@ npm run build      # vérification des types + build dans dist/
 
 ## Écrans
 
-- **À faire** : PR en échec ou en conflit, PR prêtes à fusionner, questions à trancher, avec un filtre par projet Claude. Les PR que le pilote suit déjà sont repliées et ne comptent pas.
+- **À faire** : PR en échec ou en conflit, PR prêtes à fusionner, questions à trancher, avec un filtre par projet Claude.
 - **Projets** : une carte par projet Claude, puis ses dépôts. Un dépôt montre ses PR et ses issues, groupées par colonne de son tableau GitHub Projects, ou par étiquette `état: …`.
 - **Réglages** : projets Claude suivis (nom, adresse, dépôts), accès GitHub, notifications, thème clair ou sombre.
 
@@ -24,9 +24,9 @@ Sans configuration, l'app affiche des données fictives (`src/data/mock.ts`), da
 
 ## Données réelles
 
-Avec `VITE_API_URL` (`/` en production : le Worker sert l'app et l'API sur le même nom d'hôte), l'app lit le Worker (`worker/`) : PR, CI et issues par une GitHub App en lecture seule, questions en attente et PR suivies par l'instantané que le pilote écrit dans KV. L'app n'écrit que le rangement des dépôts par projet Claude (`POST /api/rangement`) et les appareils à prévenir (`POST /api/alertes`), dans la base D1.
+Avec `VITE_API_URL` (`/` en production : le Worker sert l'app et l'API sur le même nom d'hôte), l'app lit le Worker (`worker/`) : PR, CI et issues par une GitHub App en lecture seule, questions posées dans les issues et les PR. Chaque route vérifie l'identité Access. L'app n'écrit que le rangement des dépôts par projet Claude (`POST /api/rangement`) et les appareils à prévenir (`POST /api/alertes`), dans la base D1.
 
-L'app n'envoie plus de réponse ni de consigne. La file d'ordres du Worker (`/api/ordres`, [`docs/api-ordres.md`](docs/api-ordres.md)) reste en place tant que le pilote la lit.
+L'app n'envoie plus de réponse ni de consigne, et n'utilise plus l'instantané des sessions écrit par le pilote. La file d'ordres du Worker (`/api/ordres`, [`docs/api-ordres.md`](docs/api-ordres.md)) reste en place tant que le pilote la lit.
 
 - Conception : [`docs/conception-donnees-reelles.md`](docs/conception-donnees-reelles.md)
 - Format de l'instantané : [`docs/instantane-sessions.md`](docs/instantane-sessions.md)

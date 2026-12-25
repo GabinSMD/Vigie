@@ -4,7 +4,7 @@ Vigie prévient sur le téléphone ou l'ordinateur quand une PR attend quelqu'un
 
 ## Ce qui déclenche une alerte
 
-Un passage a lieu toutes les dix minutes (`[triggers]` dans `worker/wrangler.toml`, `verifierAlertes` dans `worker/src/alertes.ts`). Il lit les mêmes PR que l'écran « À faire » et garde celles **à réparer** ou **prêtes à fusionner**. Les PR que le pilote suit, les brouillons et les questions à trancher n'alertent pas.
+Un passage a lieu toutes les dix minutes (`[triggers]` dans `worker/wrangler.toml`, `verifierAlertes` dans `worker/src/alertes.ts`). Il lit les mêmes PR que l'écran « À faire » et garde celles **à réparer** ou **prêtes à fusionner**. Les brouillons et les questions à trancher n'alertent pas.
 
 - Une PR n'alerte qu'après environ 20 minutes dans le même état : une session la répare ou la fusionne souvent avant.
 - Une seule alerte par PR et par état. Relancer la CI ne la répète pas ; passer de « à réparer » à « prête » en donne une nouvelle.

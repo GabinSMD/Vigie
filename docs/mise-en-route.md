@@ -80,9 +80,10 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
 
 - `https://vigie.<ton-domaine>` dans une fenêtre privée → la page de connexion Access.
 - Connecté : `https://vigie.<ton-domaine>/api/projets` → du JSON avec tes 8 projets. Un projet avec `"error": "github_404"` ou `"github_403"` : l'App n'est pas installée sur ce dépôt, ou n'a pas la bonne permission.
-- `https://vigie.<ton-domaine>/api/sessions` → `{"snapshotAt":null,"snapshot":null}` tant que le pilote n'écrit rien. L'app dit alors « Le pilote n'a pas encore écrit d'instantané ».
+- `https://vigie.<ton-domaine>/api/sessions` → `{"snapshotAt":null,"snapshot":null}` tant que le pilote n'écrit rien.
 - `https://vigie.<ton-domaine>/api/decisions` → les décisions en attente de ta réponse (issues étiquetées `decision`, descriptions de PR, Dependabot majeures, questions et livrables de l'instantané), chacune avec sa dernière réponse (`answer`), `"decisions": []` s'il n'y en a aucune. Les blocs illisibles sont notés dans le journal du Worker (`npx wrangler tail`), sans leur contenu.
 - Réponds à une décision dans l'app : la carte passe à « Envoyée ». Dans `worker/` : `npx wrangler d1 execute vigie --remote --command "SELECT at, who, action, decision_id, result FROM journal ORDER BY seq DESC LIMIT 5"` montre la ligne `creer`. Le texte de ta réponse n'est jamais recopié dans le journal.
+- `/api/projets`, `/api/sessions` et `/api/decisions` revérifient l'identité Access : 401 `access_not_configured` si `ACCESS_ALLOWED_EMAIL` manque.
 - Sans jeton du pilote, `GET /api/ordres` répond 401, même connecté.
 
 ## 5. Ce qui reste après le script
