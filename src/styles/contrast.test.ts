@@ -25,7 +25,7 @@ const ratio = (a: string, b: string) => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
-const themes = { clair: theme(':root {'), sombre: theme(':root[data-theme="dark"]') };
+const themes = { sombre: theme(':root {'), clair: theme(':root[data-theme="light"]') };
 
 /** [texte, fond, minimum] : 4,5 pour du texte, 3 pour bordures de contrôle et icônes. */
 const pairs: [string, string, number][] = [
@@ -35,6 +35,16 @@ const pairs: [string, string, number][] = [
   ['ink-muted', 'surface-base', 4.5],
   ['ink-muted', 'surface-raised', 4.5],
   ['ink-muted', 'surface-sunken', 4.5],
+  // Pire cas du verre et du voile : le point le plus clair (thème sombre) ou le plus foncé (thème clair) de la photo dessous.
+  ['ink', 'veil-worst', 4.5],
+  ['ink-muted', 'veil-worst', 4.5],
+  ['blocked', 'veil-worst', 4.5],
+  ['ink', 'glass-worst', 4.5],
+  ['ink-muted', 'glass-worst', 4.5],
+  ['ok', 'glass-worst', 4.5],
+  ['attention', 'glass-worst', 4.5],
+  ['blocked', 'glass-worst', 4.5],
+  ['border-strong', 'glass-worst', 3],
   ['accent', 'surface-base', 4.5],
   ['accent', 'surface-raised', 4.5],
   ['accent', 'accent-soft', 4.5],

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { HashRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { HouseBar } from './components/HouseBar';
 import { TabBar } from './components/TabBar';
 import { pending } from './data/live';
 import { DataProvider, useData } from './data/source';
@@ -45,17 +46,20 @@ export function Shell() {
   }, [pathname]);
 
   return (
-    <div className="app">
+    <>
       <a className="skip" href="#contenu" onClick={(e) => { e.preventDefault(); mainRef.current?.focus(); }}>
         Aller au contenu
       </a>
-      <main id="contenu" ref={mainRef} className="main" tabIndex={-1}>
-        <ErrorBoundary resetKey={pathname}>
-          <AppRoutes />
-        </ErrorBoundary>
-      </main>
-      <TabBar todoCount={pending(todo).length} />
-    </div>
+      <HouseBar />
+      <div className="app">
+        <main id="contenu" ref={mainRef} className="main" tabIndex={-1}>
+          <ErrorBoundary resetKey={pathname}>
+            <AppRoutes />
+          </ErrorBoundary>
+        </main>
+        <TabBar todoCount={pending(todo).length} />
+      </div>
+    </>
   );
 }
 
