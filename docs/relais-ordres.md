@@ -2,7 +2,7 @@
 
 > L'app n'envoie plus d'ordre depuis sa refonte autour des projets Claude. La file reste en place côté Worker pour le pilote.
 
-Statut : **script livré, pas encore installé sur penny**. Refs #38.
+Statut : **installé sur penny**, il passe chaque minute (constaté le 24/12/2026). Refs #38.
 
 ## Pourquoi
 
