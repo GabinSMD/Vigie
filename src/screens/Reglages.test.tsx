@@ -78,12 +78,12 @@ describe('Réglages', () => {
     expect(screen.getByText(/tableaux d'un compte personnel/)).toBeInTheDocument();
   });
 
-  it('garde le thème choisi sur l\'appareil, et revient au système', async () => {
+  it('garde le thème clair choisi sur l\'appareil, et revient à celui de la maison', async () => {
     show('#/reglages');
+    await userEvent.click(screen.getByRole('button', { name: 'Clair' }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.getItem('vigie-theme')).toBe('light');
     await userEvent.click(screen.getByRole('button', { name: 'Sombre' }));
-    expect(document.documentElement.dataset.theme).toBe('dark');
-    expect(localStorage.getItem('vigie-theme')).toBe('dark');
-    await userEvent.click(screen.getByRole('button', { name: 'Automatique' }));
     expect(document.documentElement.dataset.theme).toBeUndefined();
     expect(localStorage.getItem('vigie-theme')).toBeNull();
   });
