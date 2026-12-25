@@ -27,7 +27,7 @@ a { color: var(--accent); }
 .house > a { width: 46px; flex: none; color: var(--ink); background: var(--glass); border: 1px solid var(--glass-line); box-shadow: var(--glass-shine); }
 .house > a span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .house nav { flex: 1; min-width: 0; display: flex; padding: 4px; border: 1px solid var(--glass-line); border-radius: var(--radius-pill); background: var(--glass); box-shadow: var(--glass-shine); }
-.house nav a { flex: 1; min-width: 0; padding: 0 6px; border: 1px solid transparent; font-size: 15px; }
+.house nav a { flex: 1 1 auto; min-width: 0; padding: 0 6px; border: 1px solid transparent; font-size: 15px; }
 .house nav a[aria-current="page"] { color: var(--ink); background: var(--glass-chosen); border-color: var(--glass-line); }
 @media (min-width: 761px) {
   .house { gap: 12px; padding-left: 16px; padding-right: 16px; }

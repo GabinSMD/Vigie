@@ -10,7 +10,7 @@ export function HouseBar() {
       </a>
       <nav aria-label="Outils de la maison">
         <a href="https://manage.home.gabin-simond.fr/">Gestion</a>
-        <a href="https://poste.home.gabin-simond.fr/">Poste</a>
+        <a href="https://maintenance.home.gabin-simond.fr/">Maintenance</a>
         <a href="./" aria-current="page">
           Vigie
         </a>
