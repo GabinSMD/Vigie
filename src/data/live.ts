@@ -1,5 +1,5 @@
 import { plural } from '../lib/format';
-import type { ApiIssue, ApiProject, ApiPullRequest, Decision, DecisionsResponse, MergeState, ProjetsResponse, SessionsResponse } from './api';
+import type { ApiIssue, ApiProject, ApiPullRequest, Decision, DecisionsResponse, MergeState, ProjetsResponse } from './api';
 import { needsYou } from './decisionState';
 import { inProgress } from './issueStates';
 import type { PullRequest, Repo, Space, Status, Thread, TodoItem, TodoKind } from './types';
@@ -17,6 +17,9 @@ export interface DataSet {
 }
 
 export const emptyData: DataSet = { repos: [], spaces: [], todo: [], readAt: null, decisionsMissing: false };
+
+/** Codes du Worker qu'un accès à autoriser explique ; tout autre code est une panne passagère. */
+const ACCESS_ERRORS = new Set(['github_403', 'github_404']);
 
 const MERGE_DETAIL: Partial<Record<MergeState, string>> = {
   blocked: 'Bloquée par une règle de la branche',
@@ -36,6 +39,7 @@ const prState = (pr: ApiPullRequest): Pick<PullRequest, 'status' | 'statusLabel'
   if (pr.mergeState === 'dirty') return { status: 'bloque', statusLabel: 'Conflit', detail: 'Conflit avec la branche cible', ready: false };
   if (pr.ci === 'pending') return { status: 'neutre', statusLabel: 'CI en cours', detail: 'Les contrôles tournent', ready: false };
   const detail = (pr.mergeState && MERGE_DETAIL[pr.mergeState]) ?? 'Rien ne bloque la fusion';
+  if (pr.mergeState === 'blocked') return { status: 'attention', statusLabel: 'Bloquée', detail, ready: true };
   if (pr.ci === 'success') return { status: 'ok', statusLabel: 'CI verte', detail, ready: true };
   return { status: 'neutre', statusLabel: 'Sans CI', detail: 'Aucun contrôle sur cette PR', ready: true };
 };
@@ -55,6 +59,7 @@ function mapRepo(p: ApiProject, space: Space | undefined): Repo {
     url: p.url,
     removable: p.removable ?? false,
     unreadable: p.error !== undefined,
+    ...(p.error !== undefined && !ACCESS_ERRORS.has(p.error) ? { outage: true } : {}),
     pullRequests: p.pullRequests.map((pr) => ({
       number: pr.number,
       title: pr.title,
@@ -71,7 +76,7 @@ function mapRepo(p: ApiProject, space: Space | undefined): Repo {
 
 /** « 1 PR ouverte · 35 issues, dont 2 en cours ». */
 export function repoLine(repo: Repo): string {
-  if (repo.unreadable) return 'Accès GitHub à autoriser';
+  if (repo.unreadable) return repo.outage ? 'Lecture GitHub en échec' : 'Accès GitHub à autoriser';
   const doing = repo.issues.filter((i) => i.state && inProgress(i.state)).length;
   const issues = repo.issueCount ? plural(repo.issueCount, 'issue') + (doing ? `, dont ${doing} en cours` : '') : '';
   const prs = repo.pullRequests.length ? plural(repo.pullRequests.length, 'PR ouverte', 'PR ouvertes') : 'Aucune PR ouverte';
@@ -99,26 +104,19 @@ function decisionItem(d: Decision, repo: Repo | undefined, space: Space | undefi
   };
 }
 
-const ORDER: Record<TodoKind, number> = { echec: 0, prete: 1, decision: 2, suivie: 3 };
+const ORDER: Record<TodoKind, number> = { echec: 0, prete: 1, decision: 2 };
 
 /** Transforme les réponses du Worker en données d'écran. `decisions` vaut `null` si leur lecture a échoué. */
-export function buildLiveData(
-  projets: ProjetsResponse,
-  { snapshot }: SessionsResponse,
-  decisions: DecisionsResponse | null,
-  now: Date = new Date(),
-): DataSet {
+export function buildLiveData(projets: ProjetsResponse, decisions: DecisionsResponse | null, now: Date = new Date()): DataSet {
   const spaces: Space[] = projets.spaces ?? [];
   const spaceOf = (id: string | undefined) => spaces.find((s) => s.id === id);
   const repos = projets.projects.map((p) => mapRepo(p, spaceOf(p.spaceId)));
   const findRepo = (id: string) => repos.find((r) => r.id === id);
 
-  const waiting = (decisions?.decisions ?? []).filter((d) => needsYou(d, now));
+  /* Les questions de l'instantané du pilote sont ignorées : rien ne dit s'il est encore à jour. */
+  const waiting = (decisions?.decisions ?? []).filter((d) => d.source !== 'session' && needsYou(d, now));
   /* Une PR qui pose une question n'apparaît qu'une fois, avec sa question. */
   const asked = new Set(waiting.flatMap((d) => (d.askedBy.kind === 'pr' ? [`${d.projectId}#${d.askedBy.number}`] : [])));
-  /* PR prises en charge (instantané `pullRequests`) : clé « owner/repo#numéro », en minuscules. */
-  const handled = new Map((snapshot?.pullRequests ?? []).map((e) => [`${e.repo.toLowerCase()}#${e.number}`, e]));
-
   const todo: TodoItem[] = [];
   for (const repo of repos) {
     for (const pr of repo.pullRequests) {
@@ -132,31 +130,10 @@ export function buildLiveData(
         url: pr.url,
         thread: pr.thread,
       };
-      const entry = handled.get(`${repo.fullName.toLowerCase()}#${pr.number}`);
-      if (entry) {
-        todo.push({ ...item, kind: 'suivie', status: 'neutre', statusLabel: entry.handledBy === 'pilote' ? 'Pilote' : 'En attente', detail: entry.reason });
-      } else if (pr.status === 'bloque' || pr.ready) {
+      if (pr.status === 'bloque' || pr.ready) {
         todo.push({ ...item, kind: pr.ready ? 'prete' : 'echec', status: pr.status, statusLabel: pr.statusLabel, detail: pr.detail });
       }
     }
-  }
-  /* Une session du pilote peut attendre sans avoir posé de question lisible. */
-  for (const s of snapshot?.sessions ?? []) {
-    if (!s.waitingFor || waiting.some((d) => d.askedBy.kind === 'session' && d.askedBy.id === s.id)) continue;
-    const repo = findRepo(s.projectId);
-    todo.push({
-      id: `ses-${s.id}`,
-      kind: 'decision',
-      repoId: s.projectId,
-      spaceId: repo?.spaceId,
-      ref: 'Session',
-      status: 'attention',
-      statusLabel: 'Attend toi',
-      title: s.waitingFor,
-      detail: s.line,
-      url: repo?.url,
-      thread: projectThread(spaceOf(repo?.spaceId)),
-    });
   }
   for (const d of waiting) {
     const repo = findRepo(d.projectId);
@@ -172,9 +149,6 @@ export function buildLiveData(
     decisionsMissing: !decisions || decisions.errors.some((e) => findRepo(e.projectId)?.unreadable === false),
   };
 }
-
-/** Ce qui t'attend vraiment : tout sauf les PR déjà suivies. */
-export const pending = (todo: TodoItem[]) => todo.filter((i) => i.kind !== 'suivie');
 
 /** Pastilles d'un groupe de dépôts, de la plus urgente à la moins urgente. */
 export function summary(repos: Repo[], todo: TodoItem[]): { status: Status; label: string }[] {

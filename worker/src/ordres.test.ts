@@ -165,6 +165,11 @@ async function asUser(ctx: Ctx, body: unknown, who: { email: string } | { common
   );
 }
 
+async function decisionsOf(ctx: Ctx) {
+  const jwt = await team.sign(claims(ctx.deps.now().getTime(), GABIN));
+  return handle(new Request(url('/api/decisions'), { headers: { 'Cf-Access-Jwt-Assertion': jwt } }), ctx.env, ctx.deps);
+}
+
 async function asPilot(ctx: Ctx, method: 'GET' | 'PATCH', path: string, body?: unknown, token: string | null = PILOT_TOKEN) {
   const jwt = await team.sign(claims(ctx.deps.now().getTime(), PILOTE));
   const headers: Record<string, string> = { 'Cf-Access-Jwt-Assertion': jwt, 'Content-Type': 'application/json' };
@@ -653,7 +658,7 @@ describe('ordre pris puis abandonné par le pilote', () => {
     return { ordre, at };
   }
   const decisionAnswer = async (ctx: Ctx) =>
-    ((await (await handle(new Request(url('/api/decisions')), ctx.env, ctx.deps)).json()) as DecisionsResponse).decisions.find((d) => d.id === '1039-critere-reprise')!
+    ((await (await decisionsOf(ctx)).json()) as DecisionsResponse).decisions.find((d) => d.id === '1039-critere-reprise')!
       .answer;
 
   it('avant 2 h : toujours « pris » et 409 « Déjà transmise »', async () => {
@@ -724,7 +729,7 @@ describe('GET /api/decisions avec les ordres', () => {
     await asPilot(ctx, 'PATCH', `/api/ordres/${nom.id}`, { status: 'fait', result: "Posé sur l'issue #1020" });
 
     const read = async () =>
-      ((await (await handle(new Request(url('/api/decisions')), ctx.env, ctx.deps)).json()) as DecisionsResponse).decisions;
+      ((await (await decisionsOf(ctx)).json()) as DecisionsResponse).decisions;
     let decisions = await read();
     expect(decisions.find((d) => d.id === '1039-critere-reprise')!.answer).toEqual({
       id: latest.id,
@@ -745,11 +750,11 @@ describe('GET /api/decisions avec les ordres', () => {
 
   it('sans base, ou si la lecture des ordres échoue, les décisions restent lisibles sans réponse', async () => {
     const ctx = setup({ VIGIE_DB: undefined });
-    const response = await handle(new Request(url('/api/decisions')), ctx.env, ctx.deps);
+    const response = await decisionsOf(ctx);
     expect(response.status).toBe(200);
     const broken = { prepare: () => { throw new Error('panne'); } } as unknown as D1Database;
     const ctx2 = setup({ VIGIE_DB: broken });
-    const body = (await (await handle(new Request(url('/api/decisions')), ctx2.env, ctx2.deps)).json()) as DecisionsResponse;
+    const body = (await (await decisionsOf(ctx2)).json()) as DecisionsResponse;
     expect(body.decisions.length).toBeGreaterThan(0);
     expect(body.decisions.every((d) => !d.answer)).toBe(true);
   });
@@ -1020,7 +1025,7 @@ describe('POST /api/ordres : consigne', () => {
     await created(await asUser(ctx, consigne('Pousse la branche.')));
     const reponse = await created(await asUser(ctx, answer('1039-critere-reprise', 'trois-verts')));
     expect(reponse.type).toBe('repondre');
-    const decisions = (await (await handle(new Request(url('/api/decisions')), ctx.env, ctx.deps)).json()) as DecisionsResponse;
+    const decisions = (await (await decisionsOf(ctx)).json()) as DecisionsResponse;
     expect(decisions.decisions.find((d) => d.id === '1039-critere-reprise')?.answer?.id).toBe(reponse.id);
   });
 });

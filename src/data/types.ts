@@ -50,6 +50,8 @@ export interface Repo {
   removable: boolean;
   /** Vigie n'a pas pu lire ce dépôt sur GitHub : ses listes sont vides. */
   unreadable: boolean;
+  /** Illisible à cause d'une panne passagère, et non d'un accès à autoriser. */
+  outage?: boolean;
   pullRequests: PullRequest[];
   /** 100 au plus, dans l'ordre du tableau GitHub Projects. */
   issues: Issue[];
@@ -61,8 +63,8 @@ export interface Repo {
   statesRefused?: boolean;
 }
 
-/** `echec` : à réparer ; `prete` : PR à fusionner ; `decision` : question posée ; `suivie` : le pilote ou toi attendez déjà. */
-export type TodoKind = 'echec' | 'prete' | 'decision' | 'suivie';
+/** `echec` : à réparer ; `prete` : PR à fusionner ; `decision` : question posée. */
+export type TodoKind = 'echec' | 'prete' | 'decision';
 
 /** Une ligne de la file « À faire par toi ». */
 export interface TodoItem {
@@ -70,7 +72,7 @@ export interface TodoItem {
   kind: TodoKind;
   repoId: string;
   spaceId?: string;
-  /** « PR #12 », « Issue #5 » ou « Session ». */
+  /** « PR #12 » ou « Issue #5 ». */
   ref: string;
   status: Status;
   statusLabel: string;

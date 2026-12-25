@@ -19,6 +19,7 @@ export function Reglages() {
   const { repos, spaces, loading } = useData();
   const [theme, setTheme] = useState(savedTheme);
   const unreadable = repos.filter((r) => r.unreadable);
+  const refusedRepos = unreadable.filter((r) => !r.outage);
   const statesRead = repos.some((r) => r.issues.some((i) => i.state));
   /* Issues d'un compte personnel sans étiquette « état: … » : aucun droit ne peut les faire lire. */
   const unlabelled = repos.some((r) => r.personal && r.issues.some((i) => !i.state));
@@ -57,7 +58,11 @@ export function Reglages() {
                 <Row
                   title="Dépôts"
                   detail={
-                    unreadable.length ? `À autoriser : ${unreadable.map((r) => r.fullName).join(', ')}` : `${plural(repos.length, 'dépôt lisible', 'dépôts lisibles')}`
+                    refusedRepos.length
+                      ? `À autoriser : ${refusedRepos.map((r) => r.fullName).join(', ')}`
+                      : unreadable.length
+                        ? 'GitHub ne répond pas pour le moment'
+                        : plural(repos.length, 'dépôt lisible', 'dépôts lisibles')
                   }
                   side={unreadable.length ? <StatusPill status="attention" label={plural(unreadable.length, 'illisible')} /> : <StatusPill status="ok" label="Lus" />}
                 />

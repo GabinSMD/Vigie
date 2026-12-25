@@ -3,7 +3,6 @@ import { HashRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HouseBar } from './components/HouseBar';
 import { TabBar } from './components/TabBar';
-import { pending } from './data/live';
 import { DataProvider, useData } from './data/source';
 import { Accueil } from './screens/Accueil';
 import { Depot } from './screens/Depot';
@@ -57,7 +56,7 @@ export function Shell() {
             <AppRoutes />
           </ErrorBoundary>
         </main>
-        <TabBar todoCount={pending(todo).length} />
+        <TabBar todoCount={todo.length} />
       </div>
     </>
   );

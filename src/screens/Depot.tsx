@@ -13,7 +13,7 @@ import { NotFound } from './NotFound';
 /** Un dépôt : ses PR ouvertes et ses issues par état. */
 export function Depot() {
   const { repoId, number, tab = number && 'pr' } = useParams();
-  const { repos, spaces, loading } = useData();
+  const { repos, spaces, loading, reload } = useData();
   if (loading) return <Loading />;
   const repo = repos.find((r) => r.id === repoId);
   if (!repo) return <NotFound />;
@@ -39,10 +39,21 @@ export function Depot() {
         <div className="body">
           <section className="card">
             <h2 className="h2">Vigie ne peut pas lire ce dépôt</h2>
-            <p className="det">Autorise-le pour l'application GitHub « Vigie », puis reviens ici.</p>
-            <Link className="btn" to="/reglages">
-              Régler les accès
-            </Link>
+            {repo.outage ? (
+              <>
+                <p className="det">GitHub n'a pas répondu. Réessaie dans un instant.</p>
+                <button type="button" className="btn" onClick={() => void reload()}>
+                  Réessayer
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="det">Autorise-le pour l'application GitHub « Vigie », puis reviens ici.</p>
+                <Link className="btn" to="/reglages">
+                  Régler les accès
+                </Link>
+              </>
+            )}
           </section>
         </div>
       ) : (

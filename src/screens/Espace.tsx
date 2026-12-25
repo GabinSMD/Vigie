@@ -4,7 +4,6 @@ import { Head } from '../components/Head';
 import { Loading, ReadState } from '../components/ReadState';
 import { RepoRow } from '../components/RepoRow';
 import { TodoCard } from '../components/TodoCard';
-import { pending } from '../data/live';
 import { useData } from '../data/source';
 import { plural } from '../lib/format';
 import { NotFound } from './NotFound';
@@ -18,7 +17,7 @@ export function Espace() {
   /* Anciens liens : `/projets/<dépôt>`. */
   if (!space) return repos.some((r) => r.id === spaceId) ? <Navigate replace to={`/depots/${spaceId}`} /> : <NotFound />;
   const own = repos.filter((r) => r.spaceId === space.id);
-  const items = pending(todo).filter((i) => i.spaceId === space.id);
+  const items = todo.filter((i) => i.spaceId === space.id);
   const name = (id: string) => own.find((r) => r.id === id)?.name ?? id;
   return (
     <>

@@ -1,5 +1,7 @@
 # Instantané des sessions
 
+> L'app et les notifications n'utilisent plus l'instantané : rien n'y disait s'il était encore à jour. Il ne sert plus qu'à la file d'ordres du Worker.
+
 Ce que le **pilote** écrit dans KV et que le Worker relit (`GET /api/sessions`). Un seul document JSON, remplacé en entier à chaque passage du pilote : toutes les heures, de 8 h à 21 h, heure de Paris (D6). L'instantané peut donc avoir jusqu'à une heure de retard en journée, et davantage la nuit : l'app affiche toujours son heure.
 
 - Clé KV : `snapshot`, dans l'espace `VIGIE_SNAPSHOT`.
@@ -180,4 +182,4 @@ Le Worker **remplace** au lieu de refuser : une session ou une décision reste l
 { "snapshotAt": "2026-11-24T14:02:00Z", "snapshot": { "...": "le document ci-dessus" } }
 ```
 
-Tant que le pilote n'a rien écrit : `{ "snapshotAt": null, "snapshot": null }` (l'app l'affiche, les PR restent à jour).
+Tant que le pilote n'a rien écrit : `{ "snapshotAt": null, "snapshot": null }` ; réservé à l'adresse `ACCESS_ALLOWED_EMAIL`.

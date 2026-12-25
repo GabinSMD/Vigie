@@ -1,6 +1,6 @@
-import type { ApiProject, ApiPullRequest, Decision, DecisionsResponse, ProjetsResponse, SessionsResponse } from './api';
+import type { ApiProject, ApiPullRequest, Decision, DecisionsResponse, ProjetsResponse } from './api';
 import { groupIssues } from './issueStates';
-import { buildLiveData, pending, repoLine, summary } from './live';
+import { buildLiveData, repoLine, summary } from './live';
 
 const NOW = new Date('2026-12-24T14:00:00Z');
 const PROJET = 'https://claude.ai/code/project/chan_01AB';
@@ -47,10 +47,9 @@ const decision = (rest: Partial<Decision> = {}): Decision => ({
   ...rest,
 });
 const answers = (decisions: Decision[], errors: DecisionsResponse['errors'] = []): DecisionsResponse => ({ generatedAt: '', snapshotAt: null, decisions, errors });
-const NO_SNAPSHOT: SessionsResponse = { snapshotAt: null, snapshot: null };
 
-const build = (projects: ApiProject[], decisions: DecisionsResponse | null = answers([]), sessions = NO_SNAPSHOT) =>
-  buildLiveData({ generatedAt: NOW.toISOString(), spaces: [{ id: 'a', name: 'Alpha', url: PROJET }], projects } satisfies ProjetsResponse, sessions, decisions, NOW);
+const build = (projects: ApiProject[], decisions: DecisionsResponse | null = answers([])) =>
+  buildLiveData({ generatedAt: NOW.toISOString(), spaces: [{ id: 'a', name: 'Alpha', url: PROJET }], projects } satisfies ProjetsResponse, decisions, NOW);
 
 describe('À faire', () => {
   it('range les PR : échecs et conflits, puis prêtes ; ni brouillon ni CI en cours', () => {
@@ -113,22 +112,34 @@ describe('À faire', () => {
     expect(build(projects, answers([decision({ links: [{ kind: 'pr', number: 7 }] })])).todo.map((i) => i.kind)).toEqual(['prete', 'decision']);
   });
 
-  it('une PR déjà suivie sort du compte, avec la raison du pilote', () => {
-    const snapshot = { version: 1 as const, generatedAt: '', sessions: [], pullRequests: [{ repo: 'exemple/jeu', number: 1, handledBy: 'pilote' as const, reason: 'Mise à jour mineure.' }] };
-    const { todo } = build([repo({ pullRequests: [pr(1), pr(2)] })], answers([]), { snapshotAt: '', snapshot });
-    expect(pending(todo).map((i) => i.ref)).toEqual(['PR #2']);
-    expect(todo.at(-1)).toMatchObject({ kind: 'suivie', statusLabel: 'Pilote', detail: 'Mise à jour mineure.' });
+  it("ignore les questions de l'instantané du pilote, dont l'âge est inconnu", () => {
+    const { todo } = build([repo({ pullRequests: [pr(1)] })], answers([decision({ source: 'session', askedBy: { kind: 'session', id: 's1' } })]));
+    expect(todo.map((i) => i.ref)).toEqual(['PR #1']);
   });
 
-  it('une session du pilote qui attend apparaît, une seule fois si elle a posé une question', () => {
-    const session = (id: string) => ({ id, projectId: 'jeu', role: '', title: '', status: 'attention' as const, statusLabel: '', line: 'Détail', summary: '', waitingFor: `Réponse ${id}`, events: [] });
-    const snapshot = { version: 1 as const, generatedAt: '', sessions: [session('s1'), session('s2')] };
-    const { todo } = build([repo()], answers([decision({ askedBy: { kind: 'session', id: 's1' } })]), { snapshotAt: '', snapshot });
-    expect(todo.map((i) => i.title).sort()).toEqual(['Quelle couleur ?', 'Réponse s2']);
+  it("une PR bloquée par une règle n'a pas de pastille verte ; un échec l'emporte", () => {
+    const { todo } = build([repo({ pullRequests: [pr(1, { mergeState: 'blocked' }), pr(2, { mergeState: 'blocked', ci: 'failure', checks: [{ name: 'Tests', state: 'failure' }] })] })]);
+    expect(todo.map((i) => [i.ref, i.status, i.statusLabel])).toEqual([
+      ['PR #2', 'bloque', 'CI en échec'],
+      ['PR #1', 'attention', 'Bloquée'],
+    ]);
   });
 });
 
 describe('lecture incomplète', () => {
+  it.each([
+    ['github_403', undefined, 'Accès GitHub à autoriser'],
+    ['github_404', undefined, 'Accès GitHub à autoriser'],
+    ['github_500', true, 'Lecture GitHub en échec'],
+    ['github_429', true, 'Lecture GitHub en échec'],
+    ['github_unavailable', true, 'Lecture GitHub en échec'],
+  ])('%s : accès à autoriser ou panne', (error, outage, line) => {
+    const [r] = build([repo({ error })]).repos;
+    expect(r).toMatchObject({ unreadable: true });
+    expect(r!.outage).toBe(outage);
+    expect(repoLine(r!)).toBe(line);
+  });
+
   it('signale des questions manquantes, sauf pour un dépôt déjà signalé illisible', () => {
     const lost = [{ projectId: 'jeu', error: 'github_404' }];
     expect(build([repo()], null).decisionsMissing).toBe(true);

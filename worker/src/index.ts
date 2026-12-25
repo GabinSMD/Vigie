@@ -92,6 +92,8 @@ async function loadDecisions(env: Env, deps: Deps, projets: ProjetConfig[]): Pro
   return readDecisions(gh, projets, snapshot, deps.now(), log);
 }
 
+const READS = new Set(['/api/projets', '/api/sessions', '/api/decisions']);
+
 const ORDRE_PATH = /^\/api\/ordres\/(ord_[0-9A-Z]{22})$/;
 
 type Auth = { ok: true; identity: AccessIdentity } | { ok: false; response: Response };
@@ -280,22 +282,20 @@ export async function passage(env: Env, deps: Deps = defaults()): Promise<void> 
   const db = env.VIGIE_DB;
   if (!db) return;
   const log = deps.log ?? (() => {});
-  const snapshot = await readSnapshot(env, log);
   await verifierAlertes({
     db,
     gh: new GithubClient(env, deps.fetch, () => deps.now().getTime()),
     fetch: deps.fetch,
     projets: (await readSuivi(db, deps.projets, log)).projets,
-    snapshot: snapshot === 'invalid' ? null : snapshot,
     now: deps.now(),
     log,
   });
 }
 
 /**
- * Routes : GET /api/projets, /api/sessions et /api/decisions (lecture) ; /api/ordres (file des ordres) et
- * GET /api/consignes (consignes d'une session), POST /api/rangement (projets Claude) et
- * /api/alertes (notifications), identité Access vérifiée. Tout le reste est refusé.
+ * Routes, toutes avec l'identité Access vérifiée : GET /api/projets, /api/sessions et /api/decisions
+ * (lecture, toi seul) ; /api/ordres (file des ordres) et GET /api/consignes (consignes d'une session), POST /api/rangement (projets Claude) et
+ * /api/alertes (notifications). Tout le reste est refusé.
  */
 export async function handle(request: Request, env: Env, deps: Deps = defaults()): Promise<Response> {
   const { pathname } = new URL(request.url);
@@ -320,6 +320,10 @@ export async function handle(request: Request, env: Env, deps: Deps = defaults()
     }
   }
   if (request.method !== 'GET') return json({ error: 'method_not_allowed' }, 405);
+  if (!READS.has(pathname)) return json({ error: 'not_found' }, 404);
+  // Access protège déjà tout le domaine ; le Worker revérifie, car ces réponses parlent aussi de dépôts privés.
+  const me = await owner(request, env, deps, false);
+  if (!me.ok) return me.response;
 
   if (pathname === '/api/projets') {
     try {

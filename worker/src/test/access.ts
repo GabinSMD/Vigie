@@ -3,6 +3,8 @@
  * (aucune clé réelle), ses certificats publics, et des JWT signés comme ceux d'Access.
  */
 
+import { handle, type Deps, type Env } from '../index';
+
 export const TEAM = 'equipe-test.cloudflareaccess.com';
 export const ISSUER = `https://${TEAM}`;
 export const AUD = 'aud-de-test-vigie';
@@ -12,6 +14,9 @@ const b64url = (bytes: Uint8Array | string) => {
   const raw = typeof bytes === 'string' ? new TextEncoder().encode(bytes) : bytes;
   return btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 };
+
+/** Adresse autorisée des tests. */
+export const MOI = 'moi@example.org';
 
 export interface TestTeam {
   certs: { keys: JsonWebKey[] };
@@ -40,4 +45,18 @@ export async function makeTeam(kid = 'kid-test-1'): Promise<TestTeam> {
 export function claims(nowMs: number, who: { email: string } | { common_name: string }, extra: Record<string, unknown> = {}) {
   const now = Math.floor(nowMs / 1000);
   return { iss: ISSUER, aud: [AUD], iat: now - 10, nbf: now - 10, exp: now + 3600, sub: 'sub-test', ...who, ...extra };
+}
+
+let shared: Promise<TestTeam> | undefined;
+
+/** `handle`, connecté avec l'adresse autorisée : requête signée, certificats et variables Access fournis. */
+export async function handleAsMe(request: Request, env: Env, deps: Deps): Promise<Response> {
+  const team = await (shared ??= makeTeam());
+  const headers = new Headers(request.headers);
+  headers.set('Cf-Access-Jwt-Assertion', await team.sign(claims(deps.now().getTime(), { email: MOI })));
+  return handle(
+    new Request(request, { headers }),
+    { ...env, ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD, ACCESS_ALLOWED_EMAIL: MOI },
+    { ...deps, fetch: async (input, init) => (input === CERTS_URL ? new Response(JSON.stringify(team.certs)) : deps.fetch(input, init)) },
+  );
 }

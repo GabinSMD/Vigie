@@ -1,6 +1,5 @@
 import type { AlertesRequest, AlertesResponse } from '../../src/data/api';
 import { buildLiveData } from '../../src/data/live';
-import type { SessionSnapshot } from '../../src/data/snapshot';
 import type { TodoItem } from '../../src/data/types';
 import type { FetchFn, GithubClient } from './github';
 import { OrdreError } from './ordres';
@@ -131,12 +130,11 @@ export interface Passage {
   gh: GithubClient;
   fetch: FetchFn;
   projets: ProjetConfig[];
-  snapshot: SessionSnapshot | null;
   now: Date;
   log: Log;
 }
 
-export async function verifierAlertes({ db, gh, fetch, projets, snapshot, now, log }: Passage): Promise<void> {
+export async function verifierAlertes({ db, gh, fetch, projets, now, log }: Passage): Promise<void> {
   await db.prepare('INSERT INTO alertes_etat (id, passage) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET passage = excluded.passage').bind(now.toISOString()).run();
   const hour = parisHour(now);
   if (hour < DEBUT || hour >= FIN) return;
@@ -144,7 +142,7 @@ export async function verifierAlertes({ db, gh, fetch, projets, snapshot, now, l
   if (appareils.length === 0) return;
 
   const read = await readProjects(gh, projets, now, log, { states: false });
-  const { repos, todo } = buildLiveData(read, { snapshotAt: null, snapshot }, null, now);
+  const { repos, todo } = buildLiveData(read, null, now);
   const active = todo.flatMap((item) => {
     const pr = item.id.startsWith('pr-') ? Number(item.ref.replace(/\D/g, '')) : 0;
     return pr && (item.kind === 'echec' || item.kind === 'prete') ? [{ item, pr, genre: item.kind }] : [];

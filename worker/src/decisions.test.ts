@@ -1,7 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Decision, DecisionsResponse } from '../../src/data/api';
-import { handle, type Env } from './index';
+import type { Env } from './index';
 import { dependabotMajor } from './decisions';
+import { handleAsMe as handle } from './test/access';
 import { fakeGithub, writes, type FakeRepo } from './test/github';
 
 let pem = '';

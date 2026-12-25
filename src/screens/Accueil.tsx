@@ -4,7 +4,6 @@ import { Head } from '../components/Head';
 import { Icon } from '../components/Icon';
 import { Loading, ReadState } from '../components/ReadState';
 import { TodoCard } from '../components/TodoCard';
-import { pending } from '../data/live';
 import { useData } from '../data/source';
 import type { TodoItem, TodoKind } from '../data/types';
 import { clockFr, plural } from '../lib/format';
@@ -19,7 +18,7 @@ const SECTIONS: { kind: TodoKind; title: string }[] = [
 const NO_SPACE = '';
 
 export function Accueil() {
-  const { repos, spaces, todo, readAt, loading, failed } = useData();
+  const { repos, spaces, todo: items, readAt, loading, failed, decisionsMissing, reload } = useData();
   const [filter, setFilter] = useState<string | null>(null);
   if (loading) {
     return (
@@ -30,7 +29,6 @@ export function Accueil() {
     );
   }
 
-  const items = pending(todo);
   const groups = [...spaces, { id: NO_SPACE, name: 'À ranger' }]
     .map((s) => ({ ...s, count: items.filter((i) => (i.spaceId ?? NO_SPACE) === s.id).length }))
     .filter((g) => g.count > 0);
@@ -38,8 +36,10 @@ export function Accueil() {
   const current = groups.length > 1 && groups.some((g) => g.id === filter) ? filter : null;
   const shown = (i: TodoItem) => current === null || (i.spaceId ?? NO_SPACE) === current;
   const visible = items.filter(shown);
-  const followed = todo.filter((i) => i.kind === 'suivie' && shown(i));
-  const unreadable = repos.filter((r) => r.unreadable);
+  const unreadable = repos.filter((r) => r.unreadable && !r.outage);
+  const outage = repos.filter((r) => r.outage);
+  /* « Rien ne t'attend » seulement si tout a été lu. */
+  const complete = !failed && !decisionsMissing && unreadable.length + outage.length === 0;
 
   const where = (i: TodoItem) =>
     [spaces.find((s) => s.id === i.spaceId)?.name, repos.find((r) => r.id === i.repoId)?.name ?? i.repoId].filter(Boolean).join(' · ');
@@ -60,7 +60,16 @@ export function Accueil() {
           </span>
         </div>
       )}
-      {items.length === 0 && !failed && (
+      {outage.length > 0 && (
+        <div className="banner att" role="status">
+          <Icon name="warning" />
+          <span className="grow">GitHub n'a pas répondu pour {plural(outage.length, 'dépôt')}.</span>
+          <button type="button" className="btn" onClick={() => void reload()}>
+            Réessayer
+          </button>
+        </div>
+      )}
+      {items.length === 0 && complete && (
         <div className="state">
           <div className="bigico">
             <Icon name="check" />
@@ -70,6 +79,7 @@ export function Accueil() {
         </div>
       )}
       <div className="body cols">
+        {items.length === 0 && !complete && !failed && <p className="det">Rien à signaler dans ce que Vigie a pu lire.</p>}
         {groups.length > 1 && (
           <div className="chips" role="group" aria-label="Filtrer par projet">
             <button type="button" className="chip" aria-pressed={current === null} onClick={() => setFilter(null)}>
@@ -97,14 +107,6 @@ export function Accueil() {
             </section>
           );
         })}
-        {followed.length > 0 && (
-          <details className="fold">
-            <summary>Déjà suivies ({followed.length})</summary>
-            {followed.map((i) => (
-              <TodoCard key={i.id} item={i} where={where(i)} />
-            ))}
-          </details>
-        )}
       </div>
     </>
   );
