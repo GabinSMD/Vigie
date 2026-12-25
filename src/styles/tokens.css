@@ -1,48 +1,47 @@
-/* Tour de contrôle — jetons issus du design system (tokens.json).
-   Thème clair « plein soleil » par défaut, sombre selon le système ou data-theme. */
+/* Thème de la maison, commun avec les autres outils (gestion, poste de commande) : gris neutre,
+   verre et photo. Sombre par défaut, clair au choix (Réglages). Ni bleu ni violet : la couleur ne
+   dit qu'un état. Les surfaces sont opaques ici ; le verre des cartes est dans app.css. */
 :root {
-  --surface-base: #f4f5f9; --surface-raised: #ffffff; --surface-sunken: #e9ecf3;
-  --ink: #0f1629; --ink-muted: #4a5468;
-  --border-strong: #7d879b; --border-subtle: #dde1ea;
-  --accent: #4338ca; --on-accent: #ffffff; --accent-soft: #e4e6fd;
+  --surface-base: #121314; --surface-raised: #1f2123; --surface-sunken: #18191b;
+  --ink: #f1f2f3; --ink-muted: #b9bcc0;
+  --border-strong: #8a8e93; --border-subtle: #34373a;
+  --accent: #f1f2f3; --on-accent: #121314; --accent-soft: #3d4043;
+  --ok: #7fd1a3; --ok-soft: #17301f;
+  --attention: #e8b04b; --attention-soft: #35290f;
+  --blocked: #f0958a; --blocked-soft: #3d1d19;
+  --veil-worst: #474849; --glass-worst: #37393a;
+  --scrim: #000000b3;
+  --veil: rgba(14, 15, 16, .74);
+  --glass: rgba(44, 45, 47, .6); --glass-line: rgba(255, 255, 255, .16);
+  --glass-shine: inset 0 1px 0 rgba(255, 255, 255, .18);
+  --glass-chosen: linear-gradient(180deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, .12));
+  --bar: rgba(31, 33, 35, .55);
+  color-scheme: dark;
+}
+
+:root[data-theme="light"] {
+  --surface-base: #f3f4f4; --surface-raised: #ffffff; --surface-sunken: #e8e9ea;
+  --ink: #17191b; --ink-muted: #4b4f54;
+  --border-strong: #7d8185; --border-subtle: #d9dbdd;
+  --accent: #17191b; --on-accent: #ffffff; --accent-soft: #dfe1e3;
   --ok: #046c4e; --ok-soft: #d5f5e6;
   --attention: #8f4100; --attention-soft: #fdedc8;
   --blocked: #b4151c; --blocked-soft: #fde2e1;
-  --scrim: #0f162999;
+  --veil-worst: #d1d2d2; --glass-worst: #f2f2f2;
+  --scrim: #17191b99;
+  --veil: rgba(243, 244, 244, .86);
+  --glass: rgba(255, 255, 255, .72); --glass-line: rgba(23, 25, 27, .14);
+  --glass-shine: inset 0 1px 0 rgba(255, 255, 255, .8);
+  --glass-chosen: #ffffff;
+  --bar: rgba(243, 244, 244, .7);
   color-scheme: light;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
-    --surface-base: #0b0f1a; --surface-raised: #151b2b; --surface-sunken: #070a12;
-    --ink: #eceff7; --ink-muted: #a9b2c6;
-    --border-strong: #6c7891; --border-subtle: #242c40;
-    --accent: #a5b0fc; --on-accent: #16133f; --accent-soft: #24275c;
-    --ok: #63e0b0; --ok-soft: #0c2e24;
-    --attention: #fbcd55; --attention-soft: #3a2b07;
-    --blocked: #ff9b98; --blocked-soft: #44161a;
-    --scrim: #000000b3;
-    color-scheme: dark;
-  }
-}
-
-:root[data-theme="dark"] {
-  --surface-base: #0b0f1a; --surface-raised: #151b2b; --surface-sunken: #070a12;
-    --ink: #eceff7; --ink-muted: #a9b2c6;
-    --border-strong: #6c7891; --border-subtle: #242c40;
-    --accent: #a5b0fc; --on-accent: #16133f; --accent-soft: #24275c;
-    --ok: #63e0b0; --ok-soft: #0c2e24;
-    --attention: #fbcd55; --attention-soft: #3a2b07;
-    --blocked: #ff9b98; --blocked-soft: #44161a;
-    --scrim: #000000b3;
-  color-scheme: dark;
 }
 
 :root {
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px;
   --touch-min: 44px; --touch-primary: 52px;
-  --shadow-card: 0 1px 2px #0f16290d, 0 2px 8px #0f16290a;
-  --radius-sm: 8px; --radius-md: 12px; --radius-lg: 16px; --radius-sheet: 24px; --radius-pill: 999px;
-  --font-sans: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --blur: blur(18px) saturate(160%); --house-bar: 64px;
+  --radius-sm: 8px; --radius-md: 12px; --radius-lg: 18px; --radius-sheet: 24px; --radius-pill: 999px;
+  --font-sans: -apple-system, system-ui, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, Menlo, monospace;
 }

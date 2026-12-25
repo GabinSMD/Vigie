@@ -11,9 +11,8 @@ import { savedTheme, saveTheme, type Theme } from '../data/theme';
 import { plural } from '../lib/format';
 
 const THEMES: { id: Theme; label: string }[] = [
-  { id: 'auto', label: 'Automatique' },
-  { id: 'light', label: 'Clair' },
   { id: 'dark', label: 'Sombre' },
+  { id: 'light', label: 'Clair' },
 ];
 
 export function Reglages() {
