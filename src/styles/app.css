@@ -1,7 +1,7 @@
 /* Tour de contrôle — composants, repris des maquettes et adaptés à un écran réel. */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; }
-html { background: var(--surface-base); }
+html { background: var(--surface-base); scroll-padding-top: calc(var(--house-bar) + 8px); }
 /* La photo de la maison, une seule fois derrière tout, sous un voile qui garde le texte lisible. */
 body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: linear-gradient(var(--veil), var(--veil)), url("/fond-maison.webp") center / cover; }
 body {

@@ -38,6 +38,7 @@ const pairs: [string, string, number][] = [
   // Pire cas du verre et du voile : le point le plus clair (thème sombre) ou le plus foncé (thème clair) de la photo dessous.
   ['ink', 'veil-worst', 4.5],
   ['ink-muted', 'veil-worst', 4.5],
+  ['blocked', 'veil-worst', 4.5],
   ['ink', 'glass-worst', 4.5],
   ['ink-muted', 'glass-worst', 4.5],
   ['ok', 'glass-worst', 4.5],

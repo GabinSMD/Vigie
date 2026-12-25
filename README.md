@@ -46,3 +46,5 @@ L'app n'envoie plus de réponse ni de consigne. La file d'ordres du Worker (`/ap
 ## Sources
 
 Maquettes validées : prototype, design system et planches publiés sur claude.ai (liens dans la PR d'origine).
+
+Photo de fond (`public/fond-maison.webp`) : Nitish Meena, <https://unsplash.com/photos/ANo5_iE9dcU>.

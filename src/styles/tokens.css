@@ -8,7 +8,7 @@
   --accent: #f1f2f3; --on-accent: #121314; --accent-soft: #3d4043;
   --ok: #7fd1a3; --ok-soft: #17301f;
   --attention: #e8b04b; --attention-soft: #35290f;
-  --blocked: #f0958a; --blocked-soft: #3d1d19;
+  --blocked: #f5a79e; --blocked-soft: #3d1d19;
   --veil-worst: #474849; --glass-worst: #37393a;
   --scrim: #000000b3;
   --veil: rgba(14, 15, 16, .74);
@@ -40,7 +40,7 @@
 :root {
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px;
   --touch-min: 44px; --touch-primary: 52px;
-  --blur: blur(18px) saturate(160%); --house-bar: 64px;
+  --blur: blur(18px) saturate(160%); --house-bar: calc(62px + max(8px, env(safe-area-inset-top)));
   --radius-sm: 8px; --radius-md: 12px; --radius-lg: 18px; --radius-sheet: 24px; --radius-pill: 999px;
   --font-sans: -apple-system, system-ui, "Segoe UI", sans-serif;
   --font-mono: ui-monospace, Menlo, monospace;
