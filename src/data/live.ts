@@ -74,13 +74,13 @@ function mapRepo(p: ApiProject, space: Space | undefined): Repo {
   };
 }
 
-/** « 1 PR ouverte · 35 issues, dont 2 en cours ». */
+/** « 1 PR ouverte, 35 issues, dont 2 en cours ». */
 export function repoLine(repo: Repo): string {
   if (repo.unreadable) return repo.outage ? 'Lecture GitHub en échec' : 'Accès GitHub à autoriser';
   const doing = repo.issues.filter((i) => i.state && inProgress(i.state)).length;
   const issues = repo.issueCount ? plural(repo.issueCount, 'issue') + (doing ? `, dont ${doing} en cours` : '') : '';
   const prs = repo.pullRequests.length ? plural(repo.pullRequests.length, 'PR ouverte', 'PR ouvertes') : 'Aucune PR ouverte';
-  return [prs, issues].filter(Boolean).join(' · ');
+  return [prs, issues].filter(Boolean).join(', ');
 }
 
 /** PR visée par la décision : celle qui la pose, sinon la première qu'elle cite. */

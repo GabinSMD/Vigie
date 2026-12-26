@@ -152,7 +152,7 @@ describe('résumés', () => {
   it('compte les issues en cours dans la ligne du dépôt', () => {
     const issues = [{ number: 1, title: '', url: '', state: 'En cours' }, { number: 2, title: '', url: '' }];
     const { repos } = build([repo({ issues, issueCount: 120, pullRequests: [pr(1)] }), repo({ id: 'vide' }), repo({ id: 'non', error: 'github_404' })]);
-    expect(repos.map(repoLine)).toEqual(['1 PR ouverte · 120 issues, dont 1 en cours', 'Aucune PR ouverte', 'Accès GitHub à autoriser']);
+    expect(repos.map(repoLine)).toEqual(['1 PR ouverte, 120 issues, dont 1 en cours', 'Aucune PR ouverte', 'Accès GitHub à autoriser']);
   });
 
   it('donne les pastilles de la plus urgente à la moins urgente', () => {

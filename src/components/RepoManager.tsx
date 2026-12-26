@@ -25,7 +25,7 @@ export function RepoManager({ spaceId, title }: { spaceId: string | null; title:
           <Row
             key={r.id}
             title={<Link to={`/depots/${r.id}`}>{r.name}</Link>}
-            detail={`${r.fullName} · ${repoLine(r)}`}
+            detail={`${r.fullName}, ${repoLine(r)}`}
             side={
               <button type="button" className="btn ghost" onClick={() => setSheet(r)}>
                 Déplacer <span className="sr-only">{r.name}</span>

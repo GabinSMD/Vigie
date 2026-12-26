@@ -58,6 +58,8 @@ const pairs: [string, string, number][] = [
   ['ink', 'ok-soft', 4.5],
   ['ink', 'attention-soft', 4.5],
   ['ink', 'blocked-soft', 4.5],
+  ['on-sky', 'surface-base', 4.5],
+  ['on-sky', 'surface-raised', 4.5],
   ['border-strong', 'surface-base', 3],
   ['border-strong', 'surface-raised', 3],
 ];
@@ -68,4 +70,9 @@ describe.each(Object.entries(themes))('contrastes AA, thème %s', (_name, tokens
     expect(tokens[bg], bg).toBeDefined();
     expect(ratio(tokens[fg], tokens[bg])).toBeGreaterThanOrEqual(min);
   });
+});
+
+it('le texte posé sur le ciel reste lisible au plus clair de la journée', () => {
+  /* Bas du ciel à 40° (125, 123, 116) sous le voile sombre de app.css. */
+  expect(ratio(themes.sombre['on-sky']!, '#514f4a')).toBeGreaterThanOrEqual(4.5);
 });
