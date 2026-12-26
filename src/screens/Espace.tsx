@@ -1,9 +1,9 @@
-import { Navigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useParams } from 'react-router-dom';
 import { External } from '../components/External';
 import { Head } from '../components/Head';
 import { Loading, ReadState } from '../components/ReadState';
 import { RepoRow } from '../components/RepoRow';
-import { TodoCard } from '../components/TodoCard';
+import { TodoList } from '../components/TodoList';
 import { useData } from '../data/source';
 import { plural } from '../lib/format';
 import { NotFound } from './NotFound';
@@ -18,30 +18,29 @@ export function Espace() {
   if (!space) return repos.some((r) => r.id === spaceId) ? <Navigate replace to={`/depots/${spaceId}`} /> : <NotFound />;
   const own = repos.filter((r) => r.spaceId === space.id);
   const items = todo.filter((i) => i.spaceId === space.id);
-  const name = (id: string) => own.find((r) => r.id === id)?.name ?? id;
   return (
     <>
-      <Head title={space.name} detail={plural(own.length, 'dépôt')} back={{ to: '/projets', label: 'Projets' }}>
+      <Head title={space.name} detail={plural(own.length, 'dépôt')} back={{ to: '/', label: 'Vigie' }}>
         {space.url && <External href={space.url}>Ouvrir dans Claude</External>}
       </Head>
       <ReadState />
-      <div className="body cols">
+      <div className="body">
         {items.length > 0 && (
           <section aria-labelledby="attend" className="sec">
             <h2 id="attend" className="h2">
               T'attend ({items.length})
             </h2>
-            {items.map((i) => (
-              <TodoCard key={i.id} item={i} where={name(i.repoId)} />
-            ))}
+            <TodoList items={items} />
           </section>
         )}
-        <section aria-labelledby="depots" className="sec mt">
+        <section aria-labelledby="depots" className="sec">
           <h2 id="depots" className="h2">
             Dépôts ({own.length})
           </h2>
           {own.length === 0 ? (
-            <p className="det">Ajoute ses dépôts depuis Réglages.</p>
+            <p className="det">
+              <Link to={`/reglages/projets/${space.id}`}>Ajoute ses dépôts</Link>
+            </p>
           ) : (
             <ul className="list">
               {own.map((r) => (

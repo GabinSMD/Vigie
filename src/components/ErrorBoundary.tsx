@@ -39,7 +39,7 @@ export class ErrorBoundary extends Component<Props, State> {
         </header>
         <div className="body">
           <p className="det strong-ink">Une erreur a empêché l'affichage. Le menu reste disponible.</p>
-          <button type="button" className="btn pri big" onClick={() => window.location.reload()}>
+          <button type="button" className="btn pri" onClick={() => window.location.reload()}>
             Recharger
           </button>
         </div>

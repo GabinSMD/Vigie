@@ -35,11 +35,18 @@ describe('« Rien ne t\'attend »', () => {
     expect(screen.queryByText(RIEN)).not.toBeInTheDocument();
   });
 
+  it('première lecture en échec : ni liste vide, ni ajout possible', () => {
+    show({ failed: true });
+    expect(screen.getByRole('alert')).toHaveTextContent('Lecture impossible.');
+    expect(screen.queryByRole('region')).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Ajouter un projet' })).not.toBeInTheDocument();
+  });
+
   it('une panne de GitHub propose de réessayer, pas de régler les accès', async () => {
     const reload = vi.fn(async () => {});
     show({ repos: [repo('jeu', { unreadable: true, outage: true })], reload });
     expect(screen.getByText("GitHub n'a pas répondu pour 1 dépôt.")).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Régler les accès' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Régler l'accès/ })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
     expect(reload).toHaveBeenCalledOnce();
   });

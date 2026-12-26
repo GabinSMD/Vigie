@@ -51,7 +51,7 @@ export function Notifications() {
           <ol className="steps">
             <li>Dans Safari, appuie sur le bouton de partage.</li>
             <li>Choisis « Sur l'écran d'accueil », puis « Ajouter ».</li>
-            <li>Ouvre Vigie depuis sa nouvelle icône et reviens dans Réglages.</li>
+            <li>Ouvre Vigie depuis sa nouvelle icône, puis active les notifications.</li>
           </ol>
         </>
       );
@@ -65,7 +65,7 @@ export function Notifications() {
     const enable = (done: string) => void run(() => activer(base, etat.publicKey), true, done);
     if (!on) {
       return (
-        <button type="button" className="btn pri big full" disabled={busy} onClick={() => enable("Activées. Un essai vient d'être envoyé.")}>
+        <button type="button" className="btn pri wide" disabled={busy} onClick={() => enable("Activées. Un essai vient d'être envoyé.")}>
           {busy ? 'Activation…' : 'Activer sur cet appareil'}
         </button>
       );
@@ -78,10 +78,10 @@ export function Notifications() {
           {late ? <StatusPill status="attention" label="En retard" /> : <StatusPill status="ok" label="Activées" />}
         </div>
         <p className="det">{etat.checkedAt ? `Dernière vérification à ${heure(etat.checkedAt)}.` : 'Aucune vérification pour le moment.'}</p>
-        <button type="button" className="btn full" disabled={busy} onClick={() => enable("Un essai vient d'être envoyé.")}>
+        <button type="button" className="btn wide" disabled={busy} onClick={() => enable("Un essai vient d'être envoyé.")}>
           Envoyer un essai
         </button>
-        <button type="button" className="btn ghost full" disabled={busy} onClick={() => void run(() => desactiver(base), false, 'Désactivées sur cet appareil.')}>
+        <button type="button" className="btn ghost wide" disabled={busy} onClick={() => void run(() => desactiver(base), false, 'Désactivées sur cet appareil.')}>
           Désactiver
         </button>
       </>

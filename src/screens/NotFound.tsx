@@ -8,8 +8,8 @@ export function NotFound() {
       </header>
       <div className="body">
         <p className="det strong-ink">Ce lien ne mène à rien, ou l'élément n'existe plus.</p>
-        <Link className="btn pri big" to="/">
-          Revenir à « À faire »
+        <Link className="btn pri" to="/">
+          Revenir à Vigie
         </Link>
       </div>
     </>

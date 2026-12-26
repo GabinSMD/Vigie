@@ -1,8 +1,11 @@
 import { useId, useState, type FormEvent } from 'react';
+import { Link } from 'react-router-dom';
 import type { RangementRequest } from '../data/api';
+import { repoLine } from '../data/live';
 import { useData } from '../data/source';
 import type { Repo } from '../data/types';
 import { ActionSheet } from './ActionSheet';
+import { Icon } from './Icon';
 import { Row } from './Row';
 
 /** Dépôts d'un projet Claude (ou d'aucun, `spaceId: null`) : déplacer, retirer, ajouter. */
@@ -13,7 +16,7 @@ export function RepoManager({ spaceId, title }: { spaceId: string | null; title:
   const titleId = useId();
   const close = () => setSheet(null);
   return (
-    <section aria-labelledby={titleId} className="sec mt">
+    <section aria-labelledby={titleId} className="sec">
       <h2 id={titleId} className="h2">
         {title} ({own.length})
       </h2>
@@ -21,8 +24,8 @@ export function RepoManager({ spaceId, title }: { spaceId: string | null; title:
         {own.map((r) => (
           <Row
             key={r.id}
-            title={r.name}
-            detail={r.fullName}
+            title={<Link to={`/depots/${r.id}`}>{r.name}</Link>}
+            detail={`${r.fullName} · ${repoLine(r)}`}
             side={
               <button type="button" className="btn ghost" onClick={() => setSheet(r)}>
                 Déplacer <span className="sr-only">{r.name}</span>
@@ -33,6 +36,7 @@ export function RepoManager({ spaceId, title }: { spaceId: string | null; title:
         <li>
           <button type="button" className="li add" onClick={() => setSheet('ajout')}>
             Ajouter un dépôt
+            <Icon name="plus" />
           </button>
         </li>
       </ul>
@@ -69,16 +73,16 @@ function MoveRepo({ repo, onDone }: { repo: Repo; onDone: () => void }) {
       {targets
         .filter((t) => t.id !== (repo.spaceId ?? null))
         .map((t) => (
-          <button key={t.id} type="button" className="btn full" disabled={busy} onClick={() => void send({ action: 'deplacer-depot', id: repo.id, spaceId: t.id })}>
+          <button key={t.id} type="button" className="btn wide" disabled={busy} onClick={() => void send({ action: 'deplacer-depot', id: repo.id, spaceId: t.id })}>
             {t.name}
           </button>
         ))}
       {repo.removable && (
-        <button type="button" className="btn ghost full" disabled={busy} onClick={() => void send({ action: 'retirer-depot', id: repo.id })}>
+        <button type="button" className="btn ghost wide" disabled={busy} onClick={() => void send({ action: 'retirer-depot', id: repo.id })}>
           Ne plus suivre ce dépôt
         </button>
       )}
-      <button type="button" className="btn ghost full" onClick={onDone}>
+      <button type="button" className="btn ghost wide" onClick={onDone}>
         Annuler
       </button>
     </>
@@ -101,10 +105,10 @@ function AddRepo({ spaceId, onDone }: { spaceId: string | null; onDone: () => vo
       <input id={id} className="field line" value={repo} onChange={(e) => setRepo(e.target.value)} placeholder="compte/depot" autoCapitalize="none" autoCorrect="off" spellCheck={false} required />
       <p className="det">S'il est privé, autorise-le aussi pour l'application GitHub « Vigie ».</p>
       {error && <p className="form-error" role="alert">{error}</p>}
-      <button type="submit" className="btn pri big full" disabled={busy}>
+      <button type="submit" className="btn pri wide" disabled={busy}>
         {busy ? 'Ajout…' : 'Ajouter'}
       </button>
-      <button type="button" className="btn ghost full" onClick={onDone}>
+      <button type="button" className="btn ghost wide" onClick={onDone}>
         Annuler
       </button>
     </form>

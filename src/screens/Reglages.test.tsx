@@ -46,8 +46,11 @@ afterEach(() => {
 describe('Réglages', () => {
   it('montre les projets, l\'adresse manquante et les dépôts à autoriser', () => {
     show('#/reglages');
-    expect(screen.getByRole('link', { name: /Alpha/ })).toHaveTextContent(/2 dépôts$/);
-    expect(screen.getByRole('link', { name: /Beta/ })).toHaveTextContent('0 dépôt · adresse à renseigner');
+    const project = (name: string) => screen.getByRole('link', { name }).closest('li')!;
+    expect(within(project('Alpha')).getAllByRole('listitem')).toHaveLength(2);
+    expect(project('Beta')).toHaveTextContent(/Adresse à renseigner.*Aucun dépôt/);
+    expect(screen.getByRole('link', { name: 'Régler Beta' })).toHaveAttribute('href', '#/reglages/projets/b');
+    expect(screen.getByText('1 sur 2')).toBeInTheDocument();
     expect(screen.getByText('À autoriser : exemple/outil')).toBeInTheDocument();
     expect(screen.getByText("Aucune issue ouverte n'a d'état sur GitHub")).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Régler les accès sur GitHub/ })).toHaveAttribute('href', 'https://github.com/settings/installations');
@@ -108,7 +111,7 @@ describe('Réglages', () => {
     const save = show('#/reglages/projets/b');
     await userEvent.click(screen.getByRole('button', { name: 'Supprimer ce projet de Vigie' }));
     expect(save).toHaveBeenCalledWith({ action: 'supprimer-projet', id: 'b' });
-    await waitFor(() => expect(window.location.hash).toBe('#/reglages'));
+    await waitFor(() => expect(window.location.hash).toBe('#/'));
   });
 
   it('déplace un dépôt ; seul un dépôt ajouté peut être retiré', async () => {

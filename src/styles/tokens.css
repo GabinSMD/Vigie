@@ -1,47 +1,34 @@
-/* Thème de la maison, commun avec les autres outils (gestion, maintenance) : gris neutre,
-   verre et photo. Sombre par défaut, clair au choix (Réglages). Ni bleu ni violet : la couleur ne
-   dit qu'un état. Les surfaces sont opaques ici ; le verre des cartes est dans app.css. */
+/* Thème de la maison, commun avec ses autres pages (Maison, gestion, maintenance) : gris neutre.
+   Sombre par défaut, clair au choix. Ni bleu ni violet : la couleur ne dit qu'un état. */
 :root {
-  --surface-base: #121314; --surface-raised: #1f2123; --surface-sunken: #18191b;
-  --ink: #f1f2f3; --ink-muted: #b9bcc0;
-  --border-strong: #8a8e93; --border-subtle: #34373a;
-  --accent: #f1f2f3; --on-accent: #121314; --accent-soft: #3d4043;
-  --ok: #7fd1a3; --ok-soft: #17301f;
-  --attention: #e8b04b; --attention-soft: #35290f;
-  --blocked: #f5a79e; --blocked-soft: #3d1d19;
-  --veil-worst: #474849; --glass-worst: #37393a;
-  --scrim: #000000b3;
-  --veil: rgba(14, 15, 16, .74);
-  --glass: rgba(44, 45, 47, .6); --glass-line: rgba(255, 255, 255, .16);
-  --glass-shine: inset 0 1px 0 rgba(255, 255, 255, .18);
-  --glass-chosen: linear-gradient(180deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, .12));
-  --bar: rgba(31, 33, 35, .55);
+  --surface-base: #121314; --surface-raised: #222324; --surface-cell: #2a2b2c; --surface-sunken: #18191a;
+  --key: #3b3c3d; --key-panel: #333435;
+  --ink: #f5f4f1; --ink-muted: #b9b6b0;
+  --border-strong: #8b8983; --border-subtle: #3a3b3c;
+  --accent: #f5f4f1; --on-accent: #121314;
+  --chosen: #ffc47a; --on-chosen: #231607;
+  --ok: #b5cb92; --ok-soft: #2f3626;
+  --attention: #ffc47a; --attention-soft: #4a3a22;
+  --blocked: #f0946e; --blocked-soft: #51301f; --on-blocked: #1f0d06; --blocked-ink: #e6cfc4;
+  --scrim: #00000080;
   color-scheme: dark;
 }
 
 :root[data-theme="light"] {
-  --surface-base: #f3f4f4; --surface-raised: #ffffff; --surface-sunken: #e8e9ea;
-  --ink: #17191b; --ink-muted: #4b4f54;
-  --border-strong: #7d8185; --border-subtle: #d9dbdd;
-  --accent: #17191b; --on-accent: #ffffff; --accent-soft: #dfe1e3;
-  --ok: #046c4e; --ok-soft: #d5f5e6;
-  --attention: #8f4100; --attention-soft: #fdedc8;
-  --blocked: #b4151c; --blocked-soft: #fde2e1;
-  --veil-worst: #d1d2d2; --glass-worst: #f2f2f2;
-  --scrim: #17191b99;
-  --veil: rgba(243, 244, 244, .86);
-  --glass: rgba(255, 255, 255, .72); --glass-line: rgba(23, 25, 27, .14);
-  --glass-shine: inset 0 1px 0 rgba(255, 255, 255, .8);
-  --glass-chosen: #ffffff;
-  --bar: rgba(243, 244, 244, .7);
+  --surface-base: #ecedec; --surface-raised: #f8f8f7; --surface-cell: #ffffff; --surface-sunken: #e2e3e2;
+  --key: #e6e6e4; --key-panel: #e6e6e4;
+  --ink: #1b1b1a; --ink-muted: #54524e;
+  --border-strong: #7d7b76; --border-subtle: #d9d9d6;
+  --accent: #1b1b1a; --on-accent: #ffffff;
+  --chosen: #ffc47a; --on-chosen: #231607;
+  --ok: #3f6114; --ok-soft: #e5edd6;
+  --attention: #7a4800; --attention-soft: #fbe5c0;
+  --blocked: #a63a10; --blocked-soft: #fadccd; --on-blocked: #ffffff; --blocked-ink: #54321f;
+  --scrim: #1b1b1a66;
   color-scheme: light;
 }
 
 :root {
-  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px;
-  --touch-min: 44px; --touch-primary: 52px;
-  --blur: blur(18px) saturate(160%); --house-bar: calc(62px + max(8px, env(safe-area-inset-top)));
-  --radius-sm: 8px; --radius-md: 12px; --radius-lg: 18px; --radius-sheet: 24px; --radius-pill: 999px;
-  --font-sans: -apple-system, system-ui, "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, Menlo, monospace;
+  --touch-min: 46px; --menu: 104px;
+  --font-sans: "Hanken Grotesk", -apple-system, system-ui, "Segoe UI", sans-serif;
 }

@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
 import type { Thread } from '../data/types';
+import { Icon } from './Icon';
 
 /** Lien vers GitHub ou claude.ai, toujours dans un nouvel onglet et annoncé comme tel. */
 export function External({ href, className = 'btn', children }: { href: string; className?: string; children: ReactNode }) {
   return (
     <a className={className} href={href} target="_blank" rel="noreferrer noopener">
       {children} <span className="sr-only">(nouvel onglet)</span>
+      <Icon name="out" />
     </a>
   );
 }

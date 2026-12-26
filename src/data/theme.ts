@@ -14,7 +14,7 @@ export function savedTheme(): Theme {
 export function applyTheme(theme: Theme) {
   if (theme === 'light') document.documentElement.dataset.theme = 'light';
   else delete document.documentElement.dataset.theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#f3f4f4' : '#121314');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'light' ? '#ecedec' : '#121314');
 }
 
 export function saveTheme(theme: Theme) {

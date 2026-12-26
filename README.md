@@ -14,9 +14,11 @@ npm run build      # vérification des types + build dans dist/
 
 ## Écrans
 
-- **À faire** : PR en échec ou en conflit, PR prêtes à fusionner, questions à trancher, avec un filtre par projet Claude.
-- **Projets** : une carte par projet Claude, puis ses dépôts. Un dépôt montre ses PR et ses issues, groupées par colonne de son tableau GitHub Projects, ou par étiquette `état: …`.
-- **Réglages** : projets Claude suivis (nom, adresse, dépôts), accès GitHub, notifications, thème clair ou sombre.
+- **Accueil** : ce qui t'attend (PR en échec ou en conflit, PR prêtes à fusionner, questions à trancher), avec un filtre par projet Claude ; les PR déjà suivies ; une carte par projet, avec ses dépôts. À droite : lecture de GitHub et accès, notifications, thème clair ou sombre.
+- **Projet** et **réglage d'un projet** : ce qui l'attend, ses dépôts, son nom et son adresse dans Claude.
+- **Dépôt** : ses PR et ses issues, groupées par colonne de son tableau GitHub Projects, ou par étiquette `état: …`.
+
+Le menu, les couleurs et la police sont ceux des autres pages de la maison.
 
 Vigie peut aussi prévenir sur le téléphone ou l'ordinateur quand une PR attend ([`docs/alertes.md`](docs/alertes.md)).
 
@@ -47,4 +49,4 @@ L'app n'envoie plus de réponse ni de consigne, et n'utilise plus l'instantané 
 
 Maquettes validées : prototype, design system et planches publiés sur claude.ai (liens dans la PR d'origine).
 
-Photo de fond (`public/fond-maison.webp`) : Nitish Meena, <https://unsplash.com/photos/ANo5_iE9dcU>.
+Police : Hanken Grotesk, licence OFL (`src/styles/hanken-grotesk.LICENSE.txt`).
