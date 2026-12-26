@@ -24,7 +24,7 @@ describe("Ce qui t'attend", () => {
     expect(queue[0]).toHaveTextContent('En échec, Recettes, PR #8. Le contrôle « Tests » échoue');
     const states = main().getByRole('heading', { level: 1 }).nextElementSibling;
     expect([...states!.children].map((s) => s.textContent)).toEqual(['1 en échec', '2 prêtes', '1 à trancher', '1 illisible']);
-    expect(screen.getByText('14 h 32')).toBeInTheDocument();
+    expect(screen.getByText('14:32')).toBeInTheDocument();
   });
 
   it('« Voir » ouvre le détail, avec le fil en bouton plein', async () => {
@@ -66,9 +66,11 @@ describe('navigation', () => {
   it('le menu de la maison porte Vigie en page courante, son compteur suit la file', () => {
     open('#/');
     const nav = screen.getByRole('navigation', { name: 'Menu de la maison' });
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent!.replace(/\d.*/, ''))).toEqual(['Maison', 'Énergies', 'Services', 'Gestion', 'Maintenance', 'Vigie']);
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent!.replace(/ ?\d.*/, ''))).toEqual(['Maison', 'Énergies', 'Services', 'Gestion', 'Maintenance', 'Vigie', 'Outils']);
     expect(within(nav).getByRole('link', { name: /^Vigie/ })).toHaveAttribute('aria-current', 'page');
-    expect(within(nav).getByText(/4 éléments en attente/)).toBeInTheDocument();
+    expect(within(nav).getByRole('link', { name: /^Vigie/ })).toHaveTextContent('4 éléments en attente');
+    const tools = screen.getByRole('navigation', { name: 'Outils' });
+    expect(within(tools).getByRole('link', { name: /^Vigie/ })).toHaveAttribute('aria-current', 'page');
   });
 
   it('du projet au dépôt, puis à ses issues par état', async () => {
@@ -78,7 +80,7 @@ describe('navigation', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Jardin' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: "T'attend (2)" })).toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: /Potager/ }));
-    expect(screen.getByText('1 PR ouverte · 5 issues, dont 1 en cours')).toBeInTheDocument();
+    expect(screen.getByText('1 PR ouverte, 5 issues, dont 1 en cours')).toBeInTheDocument();
     expect(screen.getByText('Prévenir quand il faut arroser')).toBeInTheDocument();
     await user.click(screen.getByRole('link', { name: 'Issues (5)' }));
     expect(main().getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['En cours (1)', 'À faire (2)']);

@@ -3,7 +3,7 @@
 :root {
   --surface-base: #121314; --surface-raised: #222324; --surface-cell: #2a2b2c; --surface-sunken: #18191a;
   --key: #3b3c3d; --key-panel: #333435;
-  --ink: #f5f4f1; --ink-muted: #b9b6b0;
+  --ink: #f5f4f1; --ink-muted: #b9b6b0; --on-sky: #cfccc6;
   --border-strong: #8b8983; --border-subtle: #3a3b3c;
   --accent: #f5f4f1; --on-accent: #121314;
   --chosen: #ffc47a; --on-chosen: #231607;
@@ -17,7 +17,7 @@
 :root[data-theme="light"] {
   --surface-base: #ecedec; --surface-raised: #f8f8f7; --surface-cell: #ffffff; --surface-sunken: #e2e3e2;
   --key: #e6e6e4; --key-panel: #e6e6e4;
-  --ink: #1b1b1a; --ink-muted: #54524e;
+  --ink: #1b1b1a; --ink-muted: #54524e; --on-sky: #54524e;
   --border-strong: #7d7b76; --border-subtle: #d9d9d6;
   --accent: #1b1b1a; --on-accent: #ffffff;
   --chosen: #ffc47a; --on-chosen: #231607;
@@ -29,6 +29,6 @@
 }
 
 :root {
-  --touch-min: 46px; --menu: 104px;
+  --touch-min: 46px; --menu: 96px;
   --font-sans: "Hanken Grotesk", -apple-system, system-ui, "Segoe UI", sans-serif;
 }

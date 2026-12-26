@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { App } from './App';
 
@@ -21,7 +21,7 @@ describe('Barrière d\'erreur des écrans', () => {
     expect(screen.getByRole('button', { name: 'Recharger' })).toBeInTheDocument();
     expect(consoleError).toHaveBeenCalled();
 
-    await user.click(screen.getByRole('link', { name: /^Vigie/ }));
+    await user.click(within(screen.getByRole('navigation', { name: 'Menu de la maison' })).getByRole('link', { name: /^Vigie/ }));
     expect(screen.getByRole('heading', { level: 1, name: 'Vigie' })).toBeInTheDocument();
     expect(screen.queryByText('Cet écran n\'a pas pu s\'afficher')).not.toBeInTheDocument();
     consoleError.mockRestore();
