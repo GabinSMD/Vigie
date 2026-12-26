@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { Icon } from './Icon';
 
 interface Props {
   open: boolean;
@@ -11,9 +12,8 @@ interface Props {
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /**
- * Feuille modale ancrée en bas : role="dialog" + aria-modal, Échap ferme,
- * le focus entre dans la feuille (élément marqué data-autofocus, sinon le premier
- * contrôle), y reste, puis revient au déclencheur à la fermeture.
+ * Tiroir modal, à droite ou en bas sur un écran étroit : role="dialog" + aria-modal, Échap ferme,
+ * le focus entre dans la feuille (premier contrôle du contenu), y reste, puis revient au déclencheur à la fermeture.
  */
 export function ActionSheet({ open, title, onClose, children }: Props) {
   const titleId = useId();
@@ -28,7 +28,7 @@ export function ActionSheet({ open, title, onClose, children }: Props) {
     root?.setAttribute('inert', '');
 
     const sheet = sheetRef.current;
-    const target = sheet?.querySelector<HTMLElement>('[data-autofocus]') ?? sheet?.querySelector<HTMLElement>(FOCUSABLE);
+    const target = sheet?.querySelector('.sheet-body')?.querySelector<HTMLElement>(FOCUSABLE);
     (target ?? sheet)?.focus();
 
     const onKey = (event: KeyboardEvent) => {
@@ -63,13 +63,15 @@ export function ActionSheet({ open, title, onClose, children }: Props) {
 
   return createPortal(
     <>
-      <button type="button" className="scrim" aria-label="Fermer" tabIndex={-1} onClick={onClose} />
+      <div className="scrim" onClick={onClose} />
       <div ref={sheetRef} className="sheet" role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
-        <div className="grab" aria-hidden="true" />
-        <h2 id={titleId} className="h2">
-          {title}
-        </h2>
-        {children}
+        <header>
+          <h2 id={titleId}>{title}</h2>
+          <button type="button" className="btn round" aria-label="Fermer" onClick={onClose}>
+            <Icon name="close" />
+          </button>
+        </header>
+        <div className="sheet-body">{children}</div>
       </div>
     </>,
     document.body,

@@ -18,7 +18,7 @@ export function ReglageProjet() {
   if (!space && spaceId !== NEW) return <NotFound />;
   return (
     <>
-      <Head title={space?.name ?? 'Nouveau projet'} detail="Projet Claude" back={{ to: '/reglages', label: 'Réglages' }} />
+      <Head title={space?.name ?? 'Nouveau projet'} detail="Projet Claude" back={{ to: '/', label: 'Vigie' }} />
       <div className="body">
         <ProjectForm key={space?.id ?? NEW} space={space} empty={!repos.some((r) => r.spaceId === space?.id)} />
         {space && <RepoManager spaceId={space.id} title="Dépôts" />}
@@ -54,12 +54,12 @@ function ProjectForm({ space, empty }: { space?: Space; empty: boolean }) {
     setBusy(true);
     const result = await save({ action: 'supprimer-projet', id: space.id });
     setBusy(false);
-    if (result.ok) navigate('/reglages', { replace: true });
+    if (result.ok) navigate('/', { replace: true });
     else setMessage({ error: true, text: result.message });
   };
 
   return (
-    <form className="sec" onSubmit={(e) => void submit(e)}>
+    <form className="sec panel" onSubmit={(e) => void submit(e)}>
       <label className="label" htmlFor={nameId}>
         Nom
       </label>
@@ -73,11 +73,11 @@ function ProjectForm({ space, empty }: { space?: Space; empty: boolean }) {
       </p>
       <div role="status">{message && !message.error && <p className="det strong-ink">{message.text}</p>}</div>
       {message?.error && <p className="form-error" role="alert">{message.text}</p>}
-      <button type="submit" className="btn pri big full" disabled={busy}>
+      <button type="submit" className="btn pri wide" disabled={busy}>
         {busy ? 'Enregistrement…' : 'Enregistrer'}
       </button>
       {space && empty && (
-        <button type="button" className="btn ghost full" disabled={busy} onClick={() => void remove()}>
+        <button type="button" className="btn ghost wide" disabled={busy} onClick={() => void remove()}>
           Supprimer ce projet de Vigie
         </button>
       )}

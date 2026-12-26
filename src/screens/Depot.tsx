@@ -30,7 +30,7 @@ export function Depot() {
       <Head
         title={repo.name}
         detail={repoLine(repo)}
-        back={space ? { to: `/projets/${space.id}`, label: space.name } : { to: '/projets', label: 'Projets' }}
+        back={space ? { to: `/projets/${space.id}`, label: space.name } : { to: '/', label: 'Vigie' }}
       >
         <External href={repo.url}>GitHub</External>
       </Head>
@@ -49,9 +49,7 @@ export function Depot() {
             ) : (
               <>
                 <p className="det">Autorise-le pour l'application GitHub « Vigie », puis reviens ici.</p>
-                <Link className="btn" to="/reglages">
-                  Régler les accès
-                </Link>
+                <External href="https://github.com/settings/installations">Régler les accès sur GitHub</External>
               </>
             )}
           </section>
@@ -67,7 +65,7 @@ export function Depot() {
               ))}
             </div>
           </nav>
-          <div className="body cols">{current === 'pr' ? <PrTab pullRequests={repo.pullRequests} wanted={number} /> : <IssuesTab repo={repo} />}</div>
+          <div className="body">{current === 'pr' ? <PrTab pullRequests={repo.pullRequests} wanted={number} /> : <IssuesTab repo={repo} />}</div>
         </>
       )}
     </>
@@ -123,7 +121,7 @@ function IssuesTab({ repo }: { repo: Repo }) {
             {list(g)}
           </details>
         ) : (
-          <section key={g.title} aria-label={g.title} className="sec mt">
+          <section key={g.title} aria-label={g.title} className="sec">
             <h2 className="h2">
               {g.title} ({g.issues.length})
             </h2>

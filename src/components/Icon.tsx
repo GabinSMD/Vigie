@@ -1,4 +1,4 @@
-/* Pictogrammes en trait de 2px, tracés dans la couleur du texte. Toujours décoratifs :
+/* Pictogrammes en trait, tracés dans la couleur du texte. Toujours décoratifs :
    le sens est porté par le mot voisin.
    Tracés repris de Lucide (https://lucide.dev), licence ISC :
    Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT).
@@ -6,29 +6,19 @@
 
 const paths = {
   check: <path d="M20 6 9 17l-5-5" />,
-  todo: (
-    <>
-      <path d="m3 17 2 2 4-4" />
-      <path d="m3 7 2 2 4-4" />
-      <path d="M13 6h8" />
-      <path d="M13 12h8" />
-      <path d="M13 18h8" />
-    </>
-  ),
-  projects: (
-    <>
-      <rect width="7" height="7" x="3" y="3" rx="1.5" />
-      <rect width="7" height="7" x="14" y="3" rx="1.5" />
-      <rect width="7" height="7" x="14" y="14" rx="1.5" />
-      <rect width="7" height="7" x="3" y="14" rx="1.5" />
-    </>
-  ),
-  settings: (
-    <>
-      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-      <circle cx="12" cy="12" r="3" />
-    </>
-  ),
+  close: <path d="M18 6 6 18M6 6l12 12" />,
+  plus: <path d="M5 12h14M12 5v14" />,
+  out: <path d="M7 17 17 7M8 7h9v9" />,
+  /* Dessins du menu de la maison, les mêmes sur toutes ses pages. */
+  home: <path d="M4 11.5 12 4l8 7.5M6 10v10h12V10" />,
+  energy: <path d="M13 3 5 14h6l-1 7 8-11h-6l1-7Z" />,
+  people: <path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM3 20c0-3.5 2.7-5.5 6-5.5s6 2 6 5.5M16 5a3 3 0 0 1 0 5.8M18 14.8c1.9.7 3 2.4 3 5.2" />,
+  servers: <path d="M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01M12 7h4M12 17h4" />,
+  eye: <path d="M3 12s3.3-6 9-6 9 6 9 6-3.3 6-9 6-9-6-9-6ZM12 14.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" />,
+  ready: <path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3ZM9 12l2 2 4-4" />,
+  question: <path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .8-1 1.7M12 16.5v.01" />,
+  folder: <path d="M4 6h6l2 2h8v11H4z" />,
+  projects: <path d="M5 5h5v5H5zM14 5h5v5h-5zM5 14h5v5H5zM14 14h5v5h-5z" />,
   back: <path d="m15 18-6-6 6-6" />,
   next: <path d="m9 18 6-6-6-6" />,
   warning: (
