@@ -29,8 +29,15 @@ a { color: inherit; text-underline-offset: 3px; }
 .menu a { position: relative; display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 60px; border-radius: 22px; color: var(--on-sky); font-size: 14px; line-height: 1.2; text-decoration: none; }
 .menu a:hover { color: var(--ink); }
 .menu .ico { width: 24px; height: 24px; }
+/* En-tête commun : en haut du menu, ou en ligne en haut de l'écran sur téléphone. */
+.house-head { display: grid; flex: none; justify-items: center; gap: 4px; margin-bottom: 8px; white-space: nowrap; color: var(--ink); }
+.house-head .who { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-size: 15px; font-weight: 600; }
+.house-head .clock { font-size: 23px; font-weight: 600; line-height: 1.2; }
+.house-head .day { font-size: 14px; color: var(--on-sky); }
+.house-head .weather { display: flex; align-items: center; gap: 5px; font-size: 15px; color: var(--on-sky); }
+.house-head svg { width: 20px; height: 20px; fill: currentColor; }
 /* Sur téléphone, « Outils » remplace les outils du menu. */
-.menu .phone-only, .tools { display: none; }
+.menu .phone-only, .house-top, .tools { display: none; }
 .menu a[aria-current] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .menu em { position: absolute; top: 4px; left: calc(50% + 8px); min-width: 20px; padding: 0 5px; border-radius: 12px; background: var(--blocked); color: var(--on-blocked); font-size: 14px; font-weight: 600; line-height: 20px; text-align: center; }
 
@@ -194,7 +201,12 @@ button.li { justify-content: space-between; padding-right: 16px; border: 0; back
   .menu a { flex: 1 1 0; min-width: 0; min-height: 56px; border-radius: 20px; font-size: 14.5px; }
   .menu .wide-only { display: none; }
   .menu .phone-only { display: flex; }
-  .tools { display: flex; width: fit-content; max-width: calc(100% - 16px); margin: max(8px, env(safe-area-inset-top)) 8px 0; padding: 4px; border-radius: 26px; background: var(--surface-raised); }
+  .house-top { display: flex; align-items: center; justify-content: space-between; min-height: calc(52px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 6px 0 16px; }
+  .house-top a { display: grid; place-items: center; width: 46px; height: 46px; color: var(--on-sky); }
+  .house-top .ico { width: 24px; height: 24px; }
+  .house-head { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; }
+  .house-head .clock { font-size: 20px; }
+  .tools { display: flex; width: fit-content; max-width: calc(100% - 16px); margin: 4px 8px 0; padding: 4px; border-radius: 26px; background: var(--surface-raised); }
   .tools a { display: flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border-radius: 22px; color: var(--ink-muted); font-size: 15px; white-space: nowrap; text-decoration: none; }
   .tools a[aria-current] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
   .tools em { min-width: 20px; padding: 0 5px; border-radius: 12px; background: var(--blocked); color: var(--on-blocked); font-size: 14px; font-weight: 600; line-height: 20px; text-align: center; }
