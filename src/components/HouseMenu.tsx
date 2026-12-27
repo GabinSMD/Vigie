@@ -44,6 +44,10 @@ export function HouseMenu({ todoCount }: { todoCount: number }) {
           <Icon name="eye" />
           Vigie {count}
         </Link>
+        <a href="https://home.gabin-simond.fr/#assistant" className="wide-only">
+          <Icon name="mic" />
+          Assistant
+        </a>
         <a href="https://home.gabin-simond.fr/#reglages" className="wide-only">
           <Icon name="settings" />
           Réglages
@@ -55,9 +59,14 @@ export function HouseMenu({ todoCount }: { todoCount: number }) {
       </nav>
       <div className="house-top phone-only">
         <HouseHead className="" />
-        <a href="https://home.gabin-simond.fr/#reglages" aria-label="Réglages">
-          <Icon name="settings" />
-        </a>
+        <span className="house-links">
+          <a href="https://home.gabin-simond.fr/#assistant" aria-label="Assistant">
+            <Icon name="mic" />
+          </a>
+          <a href="https://home.gabin-simond.fr/#reglages" aria-label="Réglages">
+            <Icon name="settings" />
+          </a>
+        </span>
       </div>
       <nav className="tools" aria-label="Outils">
         {TOOLS.map((t) => (
