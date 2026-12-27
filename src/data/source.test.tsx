@@ -68,6 +68,13 @@ describe('DataProvider', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
+  it('adresse refusée (403) : le dit, et propose de changer de compte', async () => {
+    start({ '/api/projets': () => respond({ error: 'forbidden' }, 403) });
+    expect(await screen.findByText(/Cette adresse n'est pas autorisée/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Changer de compte' })).toBeInTheDocument();
+    expect(screen.queryByText(/connexion à Internet/)).not.toBeInTheDocument();
+  });
+
   it.each([
     ['le Worker répond 401', () => respond({ error: 'unauthorized' }, 401)],
     ['Access renvoie vers sa page de connexion', () => ({ type: 'opaqueredirect', status: 0, ok: false }) as Response],

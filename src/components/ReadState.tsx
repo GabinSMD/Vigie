@@ -1,9 +1,10 @@
+import { signOut } from '../data/signOut';
 import { useData } from '../data/source';
 import { Icon } from './Icon';
 
 /** Ce que la dernière lecture n'a pas pu donner. Rien si tout va bien. */
 export function ReadState() {
-  const { failed, expired, readAt, reload, decisionsMissing } = useData();
+  const { failed, expired, refused, readAt, reload, decisionsMissing } = useData();
   if (failed) {
     return (
       <div className="banner blk" role="alert">
@@ -11,10 +12,10 @@ export function ReadState() {
           <Icon name="offline" />
           <span>{readAt ? "Mise à jour impossible : ces données datent d'avant." : 'Lecture impossible.'}</span>
         </div>
-        <p className="det strong-ink">{expired ? 'Ta connexion à Vigie a expiré.' : 'Vérifie ta connexion à Internet, puis réessaie.'}</p>
-        <button type="button" className="btn" onClick={() => (expired ? window.location.reload() : void reload())}>
-          <Icon name="retry" />
-          {expired ? 'Se reconnecter' : 'Réessayer'}
+        <p className="det strong-ink">{refused ? "Cette adresse n'est pas autorisée à lire Vigie. Connecte-toi avec la tienne." : expired ? 'Ta connexion à Vigie a expiré.' : 'Vérifie ta connexion à Internet, puis réessaie.'}</p>
+        <button type="button" className="btn" onClick={() => (refused ? void signOut() : expired ? window.location.reload() : void reload())}>
+          <Icon name={refused ? 'leave' : 'retry'} />
+          {refused ? 'Changer de compte' : expired ? 'Se reconnecter' : 'Réessayer'}
         </button>
       </div>
     );

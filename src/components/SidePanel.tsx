@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useData } from '../data/source';
+import { signOut } from '../data/signOut';
 import { savedTheme, saveTheme, type Theme } from '../data/theme';
 import type { Repo } from '../data/types';
 import { clockFr } from '../lib/format';
@@ -40,6 +41,10 @@ export function SidePanel() {
           ))}
         </div>
       </section>
+      <button type="button" className="btn wide" onClick={() => void signOut()}>
+        Se déconnecter
+        <Icon name="leave" />
+      </button>
     </aside>
   );
 }
