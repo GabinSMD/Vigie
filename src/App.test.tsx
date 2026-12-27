@@ -66,7 +66,7 @@ describe('navigation', () => {
   it('le menu de la maison porte Vigie en page courante, son compteur suit la file', () => {
     open('#/');
     const nav = screen.getByRole('navigation', { name: 'Menu de la maison' });
-    expect(within(nav).getAllByRole('link').map((a) => a.textContent!.replace(/ ?\d.*/, ''))).toEqual(['Maison', 'Énergies', 'Services', 'Gestion', 'Maintenance', 'Vigie', 'Réglages', 'Outils']);
+    expect(within(nav).getAllByRole('link').map((a) => a.textContent!.replace(/ ?\d.*/, ''))).toEqual(['Maison', 'Énergies', 'Services', 'Gestion', 'Maintenance', 'Vigie', 'Assistant', 'Réglages', 'Outils']);
     expect(within(nav).getByRole('link', { name: /^Vigie/ })).toHaveAttribute('aria-current', 'page');
     expect(within(nav).getByRole('link', { name: /^Vigie/ })).toHaveTextContent('4 éléments en attente');
     const tools = screen.getByRole('navigation', { name: 'Outils' });
