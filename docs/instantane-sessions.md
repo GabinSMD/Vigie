@@ -182,4 +182,4 @@ Le Worker **remplace** au lieu de refuser : une session ou une décision reste l
 { "snapshotAt": "2026-11-24T14:02:00Z", "snapshot": { "...": "le document ci-dessus" } }
 ```
 
-Tant que le pilote n'a rien écrit : `{ "snapshotAt": null, "snapshot": null }` ; réservé à l'adresse `ACCESS_ALLOWED_EMAIL`.
+Tant que le pilote n'a rien écrit : `{ "snapshotAt": null, "snapshot": null }` ; réservé à l'adresse `ACCESS_ALLOWED_EMAIL` (ou `ACCESS_SSO_EMAIL`).

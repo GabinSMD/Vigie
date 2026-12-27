@@ -22,7 +22,7 @@ routes = [
 # sur /api/ordres avec les clés de ton équipe Access et l'audience de l'application « Vigie ».
 # ACCESS_PILOT_CLIENT_ID : Client ID du jeton de service du pilote. Valeurs de production, écrites par la mise en route
 # (étape ordres) ; un fork doit les remplacer. Si l'une manque ou reste factice, /api/ordres répond 401 ou 403.
-# ACCESS_ALLOWED_EMAIL (la seule adresse qui peut répondre, D2) n'est PAS ici : c'est un secret Wrangler posé par la
+# ACCESS_ALLOWED_EMAIL (ton adresse, D2) n'est PAS ici : c'est un secret Wrangler posé par la
 # mise en route (étape secrets), pour que ton adresse ne soit pas dans ce dépôt public. Ne l'ajoute pas dans [vars] :
 # un même nom ne peut pas être à la fois variable et secret, et le déploiement échouerait.
 [vars]

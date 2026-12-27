@@ -291,6 +291,22 @@ describe('POST et PATCH /api/ordres : requêtes intersites (CSRF) et rôles', ()
     expect(ctx.count('ordres')).toBe(0);
   });
 
+  it('ACCESS_SSO_EMAIL : ta deuxième adresse peut répondre, comparée exactement', async () => {
+    const ctx = setup({ ACCESS_SSO_EMAIL: ' Gabin@Maison.example ' });
+    for (const email of ['intrus@example.com', 'xgabin@maison.example', 'gabin@maison.example.evil.com']) {
+      expect((await asUser(ctx, answer('1039-critere-reprise', 'trois-verts'), { email })).status).toBe(403);
+    }
+    expect(ctx.count('ordres')).toBe(0);
+    expect((await asUser(ctx, answer('1039-critere-reprise', 'trois-verts'), { email: 'gabin@maison.example' })).status).toBe(201);
+  });
+
+  it('ACCESS_SSO_EMAIL absente, vide ou factice : elle n\'ouvre rien', async () => {
+    for (const ACCESS_SSO_EMAIL of [undefined, '  ', 'a-remplacer@example.org']) {
+      const ctx = setup({ ACCESS_SSO_EMAIL });
+      expect((await asUser(ctx, answer('1039-critere-reprise', 'trois-verts'), { email: 'a-remplacer@example.org' })).status).toBe(403);
+    }
+  });
+
   it('ACCESS_ALLOWED_EMAIL absente ou factice : 401 access_not_configured', async () => {
     for (const ACCESS_ALLOWED_EMAIL of [undefined, '  ', 'a-remplacer@example.org', ' A-Remplacer@example.org ']) {
       const ctx = setup({ ACCESS_ALLOWED_EMAIL });

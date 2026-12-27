@@ -281,8 +281,8 @@ export function checkAnswer(decision: Decision, req: RepondreRequest): string | 
 /* --- Écriture --- */
 
 /**
- * Valeur de `by` dans un ordre : une étiquette fixe, pas l'adresse. Une seule adresse peut répondre (D2,
- * `ACCESS_ALLOWED_EMAIL`) ; elle n'est gardée que dans le journal (`who`) et ne circule pas jusqu'au pilote.
+ * Valeur de `by` dans un ordre : une étiquette fixe, pas l'adresse. Seules tes adresses peuvent répondre (D2,
+ * `ACCESS_ALLOWED_EMAIL` et `ACCESS_SSO_EMAIL`) ; l'adresse n'est gardée que dans le journal (`who`) et ne circule pas jusqu'au pilote.
  */
 export const OWNER_LABEL = 'gabin';
 
