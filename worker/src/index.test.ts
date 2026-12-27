@@ -348,6 +348,27 @@ describe('identité sur les lectures', () => {
     expect(await read({ email: 'moi@maison.example' }, { ...env, ACCESS_SSO_EMAIL: 'moi@maison.example' })).toBe(200);
     resetAccessCache();
   });
+
+  it('adresse de secours : son audience est acceptée seulement si elle est posée, avec la même adresse exigée', async () => {
+    resetAccessCache();
+    const team = await makeTeam();
+    const env = { ...makeEnv(), ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD, ACCESS_ALLOWED_EMAIL: MOI };
+    const deps = { fetch: async () => new Response(JSON.stringify(team.certs)), projets, now: () => NOW };
+    const read = async (email: string, aud: unknown, e: Env) => {
+      const jwt = await team.sign(claims(NOW.getTime(), { email }, { aud }));
+      return (await handleRaw(new Request('https://secours.example.org/api/sessions', { headers: { 'Cf-Access-Jwt-Assertion': jwt } }), e, deps)).status;
+    };
+    const secours = { ...env, ACCESS_AUD_BACKUP: 'aud-secours' };
+    expect(await read(MOI, ['aud-secours'], secours)).toBe(200);
+    expect(await read(MOI, [AUD], secours)).toBe(200);
+    expect(await read('autre@example.org', ['aud-secours'], secours)).toBe(403);
+    expect(await read(MOI, ['aud-inconnue'], secours)).toBe(401);
+    expect(await read(MOI, ['aud-secours'], env)).toBe(401);
+    for (const ACCESS_AUD_BACKUP of ['', '  ']) {
+      for (const aud of [[''], [], undefined]) expect(await read(MOI, aud, { ...env, ACCESS_AUD_BACKUP })).toBe(401);
+    }
+    resetAccessCache();
+  });
 });
 
 describe('static assets', () => {
