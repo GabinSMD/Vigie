@@ -10,6 +10,8 @@ export interface AccessEnv {
   ACCESS_TEAM_DOMAIN?: string;
   /** Tag d'audience de l'application Access « Vigie » (variable, pas un secret). */
   ACCESS_AUD?: string;
+  /** Audience de l'application Access de l'adresse de secours (variable, facultative). */
+  ACCESS_AUD_BACKUP?: string;
 }
 
 /** Une personne (connexion par e-mail) ou un jeton de service (le pilote). */
@@ -126,7 +128,8 @@ export async function verifyAccess(request: Request, env: AccessEnv, fetchFn: Fe
 
   if (payload.iss !== issuer) return { ok: false, reason: 'bad_issuer' };
   const auds = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-  if (!auds.includes(aud)) return { ok: false, reason: 'bad_audience' };
+  const backup = env.ACCESS_AUD_BACKUP?.trim();
+  if (!auds.includes(aud) && !(backup && auds.includes(backup))) return { ok: false, reason: 'bad_audience' };
   const nowS = Math.floor(now / 1000);
   if (typeof payload.exp !== 'number' || payload.exp + LEEWAY_S < nowS) return { ok: false, reason: 'expired' };
   if (typeof payload.nbf === 'number' && payload.nbf - LEEWAY_S > nowS) return { ok: false, reason: 'not_yet_valid' };

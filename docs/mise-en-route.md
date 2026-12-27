@@ -86,6 +86,14 @@ Le script te le demande au bon moment ; voici la liste pour savoir à quoi t'att
 - `/api/projets`, `/api/sessions` et `/api/decisions` revérifient l'identité Access : 401 `access_not_configured` si `ACCESS_ALLOWED_EMAIL` manque.
 - Sans jeton du pilote, `GET /api/ordres` répond 401, même connecté.
 
+## Adresse de secours (facultatif)
+
+Si l'adresse habituelle n'accepte que ta connexion unique, Vigie devient injoignable quand celle-ci tombe : Cloudflare Access ne bascule pas seul vers une autre méthode. Une seconde adresse sert la même app, avec le code par e-mail comme seule méthode :
+
+1. Dans Access, crée une application *self-hosted* sur `vigie-secours.<ton-domaine>` : méthode « One-time PIN » seule, une règle *Allow* limitée à ton adresse. **Fais-le avant de déployer**, pour que l'adresse soit protégée dès sa première réponse.
+2. Dans `worker/wrangler.toml` : ajoute la route et mets l'audience de cette application dans `ACCESS_AUD_BACKUP`.
+3. Déploie, essaie l'adresse de secours, et seulement ensuite retire le code par e-mail de l'adresse habituelle.
+
 ## 5. Ce qui reste après le script
 
 - **Instantané du pilote** : le pilote écrit l'instantané dans la clé KV `snapshot` au format de [`instantane-sessions.md`](./instantane-sessions.md), à chaque passage (D6), même quand il n'a rien d'autre à faire.
