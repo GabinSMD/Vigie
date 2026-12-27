@@ -17,7 +17,7 @@ Ce dépôt est public. Les noms des projets Claude, leurs adresses et les dépô
 
 ## Modifier
 
-Depuis l'app, écran « Réglages » : créer, renommer ou supprimer un projet, coller son adresse, ajouter, déplacer ou retirer un dépôt. L'app envoie une modification à la fois à `POST /api/rangement` (`RangementRequest` dans `src/data/api.ts`, `worker/src/rangement.ts`), avec les mêmes contrôles que `POST /api/ordres` : identité Access, garde contre les autres sites, et seule l'adresse `ACCESS_ALLOWED_EMAIL`.
+Depuis l'app, écran « Réglages » : créer, renommer ou supprimer un projet, coller son adresse, ajouter, déplacer ou retirer un dépôt. L'app envoie une modification à la fois à `POST /api/rangement` (`RangementRequest` dans `src/data/api.ts`, `worker/src/rangement.ts`), avec les mêmes contrôles que `POST /api/ordres` : identité Access, garde contre les autres sites, et seule l'adresse `ACCESS_ALLOWED_EMAIL` (ou `ACCESS_SSO_EMAIL`).
 
 - Un projet se supprime quand il n'a plus de dépôt.
 - Un dépôt de `config/projets.json` se déplace mais ne se retire pas.

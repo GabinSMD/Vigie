@@ -22,7 +22,7 @@ Web Push, sans service tiers en plus et sans dépendance (`worker/src/webpush.ts
 | `alertes_appareils` | Les navigateurs abonnés, 10 au plus. Un abonnement mort (404 ou 410) est supprimé. |
 | `alertes_vues` | Les PR déjà vues, et quand leur alerte est partie. |
 
-`GET /api/alertes` donne la clé publique et l'heure du dernier passage ; `POST /api/alertes` active ou désactive un appareil. Les deux sont réservés à l'adresse `ACCESS_ALLOWED_EMAIL`. Le Worker n'envoie qu'aux hôtes des quatre services de push connus.
+`GET /api/alertes` donne la clé publique et l'heure du dernier passage ; `POST /api/alertes` active ou désactive un appareil. Les deux sont réservés à l'adresse `ACCESS_ALLOWED_EMAIL` (ou `ACCESS_SSO_EMAIL`). Le Worker n'envoie qu'aux hôtes des quatre services de push connus.
 
 ## Activer
 
