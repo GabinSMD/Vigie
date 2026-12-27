@@ -203,6 +203,7 @@ button.li { justify-content: space-between; padding-right: 16px; border: 0; back
   .menu .phone-only { display: flex; }
   .house-top { display: flex; align-items: center; justify-content: space-between; min-height: calc(52px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 6px 0 16px; }
   .house-top a { display: grid; place-items: center; width: 46px; height: 46px; color: var(--on-sky); }
+  .house-links { display: flex; }
   .house-top .ico { width: 24px; height: 24px; }
   .house-head { display: flex; align-items: center; gap: 10px; min-width: 0; margin: 0; }
   .house-head .clock { font-size: 20px; }
