@@ -2,6 +2,7 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, vi } from 'vitest';
 import { ReadState } from '../components/ReadState';
+import { SidePanel } from '../components/SidePanel';
 import { DataProvider, STALE_MS, useData, type SaveResult } from './source';
 
 let saved: SaveResult | undefined;
@@ -66,6 +67,22 @@ describe('DataProvider', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Réessayer' }));
     expect(await screen.findByText('1 dépôts')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('adresse refusée (403) : le dit, et propose de changer de compte', async () => {
+    start({ '/api/projets': () => respond({ error: 'forbidden' }, 403) });
+    expect(await screen.findByText(/Cette adresse n'est pas autorisée/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Changer de compte' })).toBeInTheDocument();
+    expect(screen.queryByText(/connexion à Internet/)).not.toBeInTheDocument();
+  });
+
+  it('se déconnecter : proposé avec l\'API, pas dans la démonstration', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (ok[url] ?? (() => respond({}, 503)))()));
+    const live = render(<DataProvider apiUrl="/"><SidePanel /></DataProvider>);
+    expect(await screen.findByRole('button', { name: 'Se déconnecter' })).toBeInTheDocument();
+    live.unmount();
+    render(<DataProvider apiUrl={undefined}><SidePanel /></DataProvider>);
+    expect(screen.queryByRole('button', { name: 'Se déconnecter' })).not.toBeInTheDocument();
   });
 
   it.each([

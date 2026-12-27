@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useData } from '../data/source';
+import { signOut } from '../data/signOut';
 import { savedTheme, saveTheme, type Theme } from '../data/theme';
 import type { Repo } from '../data/types';
 import { clockFr } from '../lib/format';
@@ -14,7 +15,8 @@ const THEMES: { id: Theme; label: string }[] = [
 
 /** Panneau de droite : ce que Vigie a pu lire, notifications et affichage. */
 export function SidePanel() {
-  const { loading } = useData();
+  const { base, loading } = useData();
+  const [leaving, setLeaving] = useState(false);
   const [theme, setTheme] = useState(savedTheme);
   return (
     <aside className="side" aria-label="Lecture et réglages">
@@ -40,6 +42,20 @@ export function SidePanel() {
           ))}
         </div>
       </section>
+      {base !== undefined && (
+        <button
+          type="button"
+          className="btn wide"
+          disabled={leaving}
+          onClick={() => {
+            setLeaving(true);
+            void signOut();
+          }}
+        >
+          {leaving ? 'Déconnexion…' : 'Se déconnecter'}
+          <Icon name="leave" />
+        </button>
+      )}
     </aside>
   );
 }

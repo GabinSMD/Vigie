@@ -14,6 +14,8 @@ export interface Source extends DataSet {
   failed: boolean;
   /** L'échec vient de la connexion à Vigie, expirée : il faut recharger la page pour se reconnecter. */
   expired: boolean;
+  /** L'échec vient de l'adresse connectée, que le Worker refuse : réessayer n'y changera rien. */
+  refused: boolean;
   reload: () => Promise<void>;
   /** Modifie le rangement par projet Claude, puis relit tout. */
   save: (request: RangementRequest) => Promise<SaveResult>;
@@ -25,6 +27,7 @@ const demo: Source = {
   loading: false,
   failed: false,
   expired: false,
+  refused: false,
   reload: async () => {},
   save: async () => ({ ok: false, message: "Démonstration : rien n'est enregistré." }),
 };
@@ -35,6 +38,7 @@ const DataContext = createContext<Source>(demo);
 export const STALE_MS = 60_000;
 
 class ExpiredError extends Error {}
+class RefusedError extends Error {}
 
 /**
  * Connexion expirée : Cloudflare Access renvoie vers sa page de connexion, et le Worker répond 401.
@@ -43,6 +47,7 @@ class ExpiredError extends Error {}
 async function getJson<T>(base: string, path: string): Promise<T> {
   const response = await fetch(`${base}${path}`, { credentials: 'include', redirect: 'manual' });
   if (response.type === 'opaqueredirect' || response.status === 401) throw new ExpiredError(path);
+  if (response.status === 403) throw new RefusedError(path);
   if (!response.ok) throw new Error(`${path} : erreur ${response.status}`);
   return (await response.json()) as T;
 }
@@ -53,7 +58,7 @@ async function getJson<T>(base: string, path: string): Promise<T> {
  */
 export function DataProvider({ children, apiUrl = import.meta.env.VITE_API_URL as string | undefined }: { children: ReactNode; apiUrl?: string }) {
   const base = apiUrl?.replace(/\/$/, '');
-  const [state, setState] = useState<DataSet & { loading: boolean; failed: boolean; expired: boolean }>({ ...emptyData, loading: true, failed: false, expired: false });
+  const [state, setState] = useState<DataSet & { loading: boolean; failed: boolean; expired: boolean; refused: boolean }>({ ...emptyData, loading: true, failed: false, expired: false, refused: false });
   /* Seule la lecture la plus récente compte : une réponse lente n'écrase pas la suivante. */
   const run = useRef(0);
   const lastRead = useRef(0);
@@ -68,9 +73,9 @@ export function DataProvider({ children, apiUrl = import.meta.env.VITE_API_URL a
         /* Sans les décisions, les PR et les issues s'affichent quand même. */
         getJson<DecisionsResponse>(base, '/api/decisions').catch(() => null),
       ]);
-      if (id === run.current) setState({ ...buildLiveData(projets, decisions), loading: false, failed: false, expired: false });
+      if (id === run.current) setState({ ...buildLiveData(projets, decisions), loading: false, failed: false, expired: false, refused: false });
     } catch (error) {
-      if (id === run.current) setState((s) => ({ ...s, loading: false, failed: true, expired: error instanceof ExpiredError }));
+      if (id === run.current) setState((s) => ({ ...s, loading: false, failed: true, expired: error instanceof ExpiredError, refused: error instanceof RefusedError }));
     }
   }, [base]);
 
