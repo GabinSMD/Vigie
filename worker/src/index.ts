@@ -33,8 +33,10 @@ export interface Env extends GithubEnv, AccessEnv {
   VIGIE_DB?: D1Database;
   /** Jeton porteur du pilote (secret Wrangler), exigé en plus d'Access sur GET et PATCH /api/ordres. */
   PILOT_TOKEN?: string;
-  /** La seule adresse qui peut déposer un ordre (D2). Absente : POST /api/ordres répond 401. */
+  /** Ton adresse (D2), exigée pour lire et pour répondre. Absente : 401. */
   ACCESS_ALLOWED_EMAIL?: string;
+  /** Ta deuxième adresse, celle que donne la connexion unique (secret Wrangler, facultatif). */
+  ACCESS_SSO_EMAIL?: string;
   /** Client ID du jeton de service Access du pilote, comparé à `common_name`. Absent : routes du pilote en 401. */
   ACCESS_PILOT_CLIENT_ID?: string;
   /** Fichiers de l'app (`dist/`), servis par le même Worker (static assets). Absent en test. */
@@ -159,7 +161,7 @@ function sameOriginJson(request: Request): Response | null {
 
 /**
  * Toi, et toi seul : identité Access d'une personne (un jeton de service reçoit 403 : le pilote ne crée
- * ni ne lit jamais un ordre de l'app), dont l'adresse est exactement `ACCESS_ALLOWED_EMAIL` (D2).
+ * ni ne lit jamais un ordre de l'app), dont l'adresse est exactement `ACCESS_ALLOWED_EMAIL` ou `ACCESS_SSO_EMAIL` (D2).
  * `guard` : la garde CSRF, pour les écritures, passe entre l'identité et l'adresse.
  */
 async function owner(request: Request, env: Env, deps: Deps, guard: boolean): Promise<{ ok: true; email: string } | { ok: false; response: Response }> {
@@ -170,10 +172,12 @@ async function owner(request: Request, env: Env, deps: Deps, guard: boolean): Pr
     if (refused) return { ok: false, response: refused };
   }
   if (auth.identity.kind !== 'user') return { ok: false, response: json({ error: 'forbidden', message: MESSAGES.forbidden }, 403) };
-  // D2 : ta seule adresse, comparée exactement, même si la politique Access était élargie.
+  // D2 : tes seules adresses, comparées exactement, même si la politique Access était élargie.
   const allowed = configured(env.ACCESS_ALLOWED_EMAIL)?.toLowerCase();
   if (!allowed) return { ok: false, response: notConfigured() };
-  if (auth.identity.email.trim().toLowerCase() !== allowed) {
+  const sso = configured(env.ACCESS_SSO_EMAIL)?.toLowerCase();
+  const email = auth.identity.email.trim().toLowerCase();
+  if (email !== allowed && email !== sso) {
     (deps.log ?? (() => {}))('ordres: adresse non autorisée');
     return { ok: false, response: json({ error: 'forbidden', message: MESSAGES.adresse_non_autorisee }, 403) };
   }

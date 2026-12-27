@@ -26,7 +26,7 @@ App (toi, connexion Access)          Worker Vigie (D1 : ordres + journal)       
 
 | Route | Qui | Exigé |
 | --- | --- | --- |
-| `POST /api/ordres`, `GET /api/consignes` | toi, depuis l'app | JWT Access valide d'une **personne** dont l'`email` est exactement `ACCESS_ALLOWED_EMAIL` (secret Wrangler ; casse et espaces autour ignorés), sinon 403. Un jeton de service reçoit 403 : le pilote ne crée jamais d'ordre. |
+| `POST /api/ordres`, `GET /api/consignes` | toi, depuis l'app | JWT Access valide d'une **personne** dont l'`email` est exactement `ACCESS_ALLOWED_EMAIL` ou, si elle est posée, `ACCESS_SSO_EMAIL` (secrets Wrangler ; casse et espaces autour ignorés), sinon 403. Un jeton de service reçoit 403 : le pilote ne crée jamais d'ordre. |
 | `GET /api/ordres`, `PATCH /api/ordres/:id` | le pilote | JWT Access valide du **jeton de service** dont le `common_name` est exactement `ACCESS_PILOT_CLIENT_ID` (une connexion personnelle ou un autre jeton : 403), **et** `Authorization: Bearer <PILOT_TOKEN>`. |
 
 `POST` et `PATCH` sont aussi protégés contre les requêtes intersites (CSRF), avant toute lecture du corps : `Content-Type: application/json` obligatoire (sinon **415** ; un formulaire HTML ne peut pas l'envoyer sans requête préalable CORS, à laquelle le Worker ne répond pas), et **403** si `Sec-Fetch-Site` est présent et différent de `same-origin`, ou si `Origin` est présent et différent de l'origine de la requête. Le pilote envoie `Content-Type: application/json` sur ses `PATCH` ; un client hors navigateur n'envoie ni `Origin` ni `Sec-Fetch-Site`.
@@ -71,13 +71,13 @@ Pour une consigne, voir § 7. Pour une réponse, corps (`RepondreRequest`, `src/
 
 Contrôles, dans l'ordre du § 4.2 :
 
-1. identité Access d'une personne : sinon 401 (403 pour un jeton de service ou une autre adresse que `ACCESS_ALLOWED_EMAIL`), puis garde CSRF (415, 403) ;
+1. identité Access d'une personne : sinon 401 (403 pour un jeton de service ou une autre adresse que `ACCESS_ALLOWED_EMAIL` et `ACCESS_SSO_EMAIL`), puis garde CSRF (415, 403) ;
 2. corps lisible (400), `type` dans la liste fermée (422 `type_inconnu`), décision connue du Worker pour ce projet (relue comme `GET /api/decisions`, 404 `decision_inconnue`), `optionId` parmi ses options (422 `option_inconnue`), texte présent si `freeText: obligatoire` (422 `texte_manquant`), absent si `non` (422 `texte_interdit`) ;
 3. texte de 2000 caractères au plus (422 `texte_trop_long`), filtre `looksLikeSecret` (422 `secret`, avec le message de l'écran) ;
 4. une seule réponse active : remplace l'ordre `en_attente`, 409 `deja_transmise` après `pris` (sauf ordre abandonné depuis 2 h, § 1 : il est refusé et la nouvelle réponse part), 409 `deja_repondue` après `fait` (sauf `kind: action`, où « Pas encore » ne clôt pas la décision). Le corps du 409 porte la réponse qui bloque (`answer`, au format `DecisionAnswer`) : l'app l'affiche « Envoyée » (non modifiable) ou « Répondu », et non « Refusée », car elle n'est pas perdue ;
 5. écriture de l'ordre et du journal dans une seule transaction D1.
 
-`id`, `by`, `createdAt`, `expiresAt`, `target`, `question` et `optionLabel` sont fixés par le Worker ; ce que la requête envoie d'autre est ignoré. `by` vaut toujours l'étiquette `gabin` : seule `ACCESS_ALLOWED_EMAIL` peut répondre, et l'adresse n'est gardée que dans le journal (`who`), pas dans l'ordre que lit le pilote. Réponse **201** : `{ "ordre": Ordre }`.
+`id`, `by`, `createdAt`, `expiresAt`, `target`, `question` et `optionLabel` sont fixés par le Worker ; ce que la requête envoie d'autre est ignoré. `by` vaut toujours l'étiquette `gabin` : seules `ACCESS_ALLOWED_EMAIL` et `ACCESS_SSO_EMAIL` peuvent répondre, et l'adresse n'est gardée que dans le journal (`who`), pas dans l'ordre que lit le pilote. Réponse **201** : `{ "ordre": Ordre }`.
 
 ### `GET /api/ordres?status=<statut>` (pilote)
 

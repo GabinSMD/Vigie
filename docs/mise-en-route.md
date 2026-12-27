@@ -245,7 +245,8 @@ Toujours dans `worker/`. Wrangler demande la valeur au clavier (ou lis-la depuis
 npx wrangler secret put GITHUB_APP_ID
 npx wrangler secret put GITHUB_APP_PRIVATE_KEY < ../vigie-pkcs8.pem
 npx wrangler secret put GITHUB_INSTALLATIONS
-npx wrangler secret put ACCESS_ALLOWED_EMAIL   # ta seule adresse, en minuscules (D2)
+npx wrangler secret put ACCESS_ALLOWED_EMAIL   # ton adresse, en minuscules (D2)
+npx wrangler secret put ACCESS_SSO_EMAIL       # facultatif : l'adresse que donne ta connexion unique, si elle est différente
 openssl rand -base64 32                  # génère la valeur de PILOT_TOKEN : range-la aussi pour le pilote
 npx wrangler secret put PILOT_TOKEN      # colle-la
 ```

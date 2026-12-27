@@ -329,7 +329,7 @@ describe('routage', () => {
 });
 
 describe('identité sur les lectures', () => {
-  it.each(['/api/projets', '/api/sessions', '/api/decisions'])('%s : ta seule adresse, sans rien lire avant', async (path) => {
+  it.each(['/api/projets', '/api/sessions', '/api/decisions'])('%s : tes seules adresses, sans rien lire avant', async (path) => {
     resetAccessCache();
     const team = await makeTeam();
     const gh = fakeGithub();
@@ -345,6 +345,7 @@ describe('identité sur les lectures', () => {
     expect(await read({ email: MOI }, { ...env, ACCESS_ALLOWED_EMAIL: undefined })).toBe(401);
     expect(gh.calls).toEqual([]);
     expect(await read({ email: MOI })).toBe(200);
+    expect(await read({ email: 'moi@maison.example' }, { ...env, ACCESS_SSO_EMAIL: 'moi@maison.example' })).toBe(200);
     resetAccessCache();
   });
 });
