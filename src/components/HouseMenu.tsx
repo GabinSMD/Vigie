@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom';
 import { plural } from '../lib/format';
+import { HouseHead } from './HouseHead';
 import { Icon, type IconName } from './Icon';
 
 const TOOLS: { href: string; icon: IconName; label: string }[] = [
@@ -19,6 +20,7 @@ export function HouseMenu({ todoCount }: { todoCount: number }) {
   return (
     <>
       <nav className="menu" aria-label="Menu de la maison">
+        <HouseHead className="wide-only" />
         <a href="https://home.gabin-simond.fr/">
           <Icon name="home" />
           Maison
@@ -42,11 +44,21 @@ export function HouseMenu({ todoCount }: { todoCount: number }) {
           <Icon name="eye" />
           Vigie {count}
         </Link>
+        <a href="https://home.gabin-simond.fr/#reglages" className="wide-only">
+          <Icon name="settings" />
+          Réglages
+        </a>
         <Link to="/" aria-current="page" className="phone-only">
           <Icon name="tools" />
           Outils {count}
         </Link>
       </nav>
+      <div className="house-top phone-only">
+        <HouseHead className="" />
+        <a href="https://home.gabin-simond.fr/#reglages" aria-label="Réglages">
+          <Icon name="settings" />
+        </a>
+      </div>
       <nav className="tools" aria-label="Outils">
         {TOOLS.map((t) => (
           <a key={t.href} href={t.href}>
