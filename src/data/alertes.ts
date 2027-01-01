@@ -1,13 +1,16 @@
+import { embedded } from './embedded';
 import type { AlertesRequest, AlertesResponse, ApiError } from './api';
 
 /** Notifications côté navigateur (docs/alertes.md). */
 
-/** `installer` : iPhone ou iPad, où seule l'app ajoutée à l'écran d'accueil peut notifier. */
-export type Support = 'oui' | 'installer' | 'non';
+/** `installer` : iPhone ou iPad, où seule l'app ajoutée à l'écran d'accueil peut notifier.
+    `seule` : dans un cadre de home, aucun navigateur ne laisse demander l'accord. */
+export type Support = 'oui' | 'installer' | 'seule' | 'non';
 
 export type Resultat = { ok: true } | { ok: false; message: string };
 
 export function support(): Support {
+  if (embedded()) return 'seule';
   if ('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window) return 'oui';
   const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
   return apple ? 'installer' : 'non';

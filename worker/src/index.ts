@@ -372,11 +372,11 @@ export async function handle(request: Request, env: Env, deps: Deps = defaults()
   return json({ error: 'not_found' }, 404);
 }
 
-/** L'app ne charge que ses propres fichiers, et n'encadre que l'Assistant de la maison (src/data/assistant.ts) :
+/** L'app ne charge que ses propres fichiers, n'est encadrée que par home (src/data/embedded.ts), et n'encadre que l'Assistant de la maison (src/data/assistant.ts) :
     home, et Authelia, par où il passe sans rien montrer. */
 const CSP =
   "default-src 'self'; img-src 'self' data:; frame-src https://home.gabin-simond.fr https://auth.home.gabin-simond.fr; " +
-  "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'";
+  "frame-ancestors https://home.gabin-simond.fr; base-uri 'none'; object-src 'none'; form-action 'self'";
 
 const isApi = (pathname: string) => pathname === '/api' || pathname.startsWith('/api/');
 

@@ -3,6 +3,7 @@ import { HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-d
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { HouseMenu } from './components/HouseMenu';
 import { SidePanel } from './components/SidePanel';
+import { shown } from './data/embedded';
 import { DataProvider, useData } from './data/source';
 import { Accueil } from './screens/Accueil';
 import { Depot } from './screens/Depot';
@@ -32,6 +33,8 @@ export function Shell() {
   const { pathname } = useLocation();
   const mainRef = useRef<HTMLElement>(null);
   const first = useRef(true);
+
+  useEffect(() => shown(), []);
 
   useEffect(() => {
     window.scrollTo?.(0, 0);
