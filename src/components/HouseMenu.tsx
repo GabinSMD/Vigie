@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom';
+import { openAssistant } from '../data/assistant';
 import { plural } from '../lib/format';
 import { HouseHead } from './HouseHead';
 import { Icon, type IconName } from './Icon';
@@ -44,7 +45,7 @@ export function HouseMenu({ todoCount }: { todoCount: number }) {
           <Icon name="eye" />
           Vigie {count}
         </Link>
-        <a href="https://home.gabin-simond.fr/#assistant" className="wide-only">
+        <a href="https://home.gabin-simond.fr/#assistant" className="wide-only" onClick={openAssistant}>
           <Icon name="mic" />
           Assistant
         </a>
@@ -60,7 +61,7 @@ export function HouseMenu({ todoCount }: { todoCount: number }) {
       <div className="house-top phone-only">
         <HouseHead className="" />
         <span className="house-links">
-          <a href="https://home.gabin-simond.fr/#assistant" aria-label="Assistant">
+          <a href="https://home.gabin-simond.fr/#assistant" aria-label="Assistant" onClick={openAssistant}>
             <Icon name="mic" />
           </a>
           <a href="https://home.gabin-simond.fr/#reglages" aria-label="Réglages">

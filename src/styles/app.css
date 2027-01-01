@@ -28,6 +28,7 @@ a { color: inherit; text-underline-offset: 3px; }
 .menu .gap { flex: 1; }
 .menu a { position: relative; display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 60px; border-radius: 22px; color: var(--on-sky); font-size: 14px; line-height: 1.2; text-decoration: none; }
 .menu a:hover { color: var(--ink); }
+:is(.menu, .house-links) [aria-busy=true] { opacity: .5; } /* l'Assistant arrive */
 .menu .ico { width: 24px; height: 24px; }
 /* En-tête commun : en haut du menu, ou en ligne en haut de l'écran sur téléphone. */
 .house-head { display: grid; flex: none; justify-items: center; gap: 4px; margin-bottom: 8px; white-space: nowrap; color: var(--ink); }
