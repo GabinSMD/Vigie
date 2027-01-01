@@ -56,6 +56,13 @@ export function Notifications() {
         </>
       );
     }
+    if (possible === 'seule') {
+      return (
+        <p className="det">
+          Elles se règlent dans Vigie ouverte seule. <a href={window.location.origin} target="_blank" rel="noreferrer noopener">Ouvrir Vigie</a>
+        </p>
+      );
+    }
     if (possible === 'non') return <p className="det">Ce navigateur ne sait pas recevoir de notifications.</p>;
     if (etat === null) return <p className="det">Lecture…</p>;
     if (etat === 'erreur') return <p className="det">Réglage indisponible pour le moment. Recharge la page dans un instant.</p>;

@@ -378,7 +378,7 @@ describe('static assets', () => {
     const env = { ...makeEnv(), ASSETS };
     const page = await route(new Request('https://vigie.example.org/'), env);
     expect(await page.text()).toBe('<html>');
-    expect(page.headers.get('Content-Security-Policy')).toContain("frame-ancestors 'none'");
+    expect(page.headers.get('Content-Security-Policy')).toContain('; frame-ancestors https://home.gabin-simond.fr; ');
     const asset = await route(new Request('https://vigie.example.org/assets/index.js'), env);
     expect(asset.status).toBe(200);
     const api = await route(new Request('https://vigie.example.org/api/sessions'), env);

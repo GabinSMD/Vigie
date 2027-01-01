@@ -9,6 +9,12 @@ html { background: var(--surface-base); }
 /* Le ciel du moment, assombri derrière le texte. Le thème clair garde son fond uni. */
 body::before { content: ""; position: fixed; inset: 0; z-index: -1; background: linear-gradient(rgb(21 19 17 / .42), rgb(21 19 17 / .42)), linear-gradient(var(--sky-top, transparent), var(--sky-bottom, transparent)); }
 :root[data-theme="light"] body::before { content: none; }
+/* Dans un cadre de home (data/embedded.ts) : son menu, et son fond en thème sombre. */
+:root[data-embedded] { --menu: 0px; }
+:root[data-embedded] :is(.menu, .house-top, .tools, .skip) { display: none; }
+:root[data-embedded] .page { padding-left: 16px; }
+:root[data-embedded]:not([data-theme="light"]) { background: transparent; }
+:root[data-embedded] body::before { content: none; }
 body { min-height: 100dvh; color: var(--ink); font: 500 17px/1.35 var(--font-sans); font-variant-numeric: tabular-nums; -webkit-text-size-adjust: 100%; }
 h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
 ul { list-style: none; }
@@ -213,6 +219,7 @@ button.li { justify-content: space-between; padding-right: 16px; border: 0; back
   .tools a[aria-current] { background: var(--accent); color: var(--on-accent); font-weight: 600; }
   .tools em { min-width: 20px; padding: 0 5px; border-radius: 12px; background: var(--blocked); color: var(--on-blocked); font-size: 14px; font-weight: 600; line-height: 20px; text-align: center; }
   .page { padding: 16px 12px calc(84px + env(safe-area-inset-bottom)); }
+  :root[data-embedded] .page { padding: 12px 12px 20px; }
   .main { padding: 0; }
   .queue li { grid-template-columns: minmax(0, 1fr) auto; padding: 11px 10px 11px 16px; }
   .queue .mark { display: none; }
