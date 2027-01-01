@@ -372,13 +372,22 @@ export async function handle(request: Request, env: Env, deps: Deps = defaults()
   return json({ error: 'not_found' }, 404);
 }
 
+/** L'app ne charge que ses propres fichiers, et n'encadre que l'Assistant de la maison (src/data/assistant.ts) :
+    home, et Authelia, par où il passe sans rien montrer. */
+const CSP =
+  "default-src 'self'; img-src 'self' data:; frame-src https://home.gabin-simond.fr https://auth.home.gabin-simond.fr; " +
+  "frame-ancestors 'none'; base-uri 'none'; object-src 'none'; form-action 'self'";
+
 const isApi = (pathname: string) => pathname === '/api' || pathname.startsWith('/api/');
 
 /** Point d'entrée : `/api/*` passe par l'API, tout le reste est servi depuis les fichiers de l'app. */
 export async function route(request: Request, env: Env, deps?: Deps): Promise<Response> {
   if (isApi(new URL(request.url).pathname)) return handle(request, env, deps);
   if (!env.ASSETS) return json({ error: 'not_found' }, 404);
-  return env.ASSETS.fetch(request);
+  const page = await env.ASSETS.fetch(request);
+  const headers = new Headers(page.headers);
+  headers.set('Content-Security-Policy', CSP);
+  return new Response(page.body, { status: page.status, statusText: page.statusText, headers });
 }
 
 export default {
